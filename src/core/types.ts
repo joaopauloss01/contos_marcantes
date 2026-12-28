@@ -1,0 +1,239 @@
+/**
+ * Camada Core (TypeScript puro — SEM imports de Three.js).
+ * Permite reutilizar toda a lógica, enredo e fases com qualquer renderizador
+ * ou trocar geometrias greybox por modelos .glb do Blender no futuro.
+ */
+
+export type ProtagonistId = 'leo' | 'lia';
+export type BackpackColor = 'red' | 'yellow' | 'blue' | 'green';
+export type ReadingLevel = 'pre' | 'syllables' | 'sentences';
+
+export type SkillId =
+  | 'sneak'
+  | 'run'
+  | 'crouch'
+  | 'jump'
+  | 'throw'
+  | 'whistle'
+  | 'mimic'
+  | 'hit';
+
+export type LevelId = 'prologue' | 'phase01';
+
+export interface Vec2 {
+  x: number;
+  z: number;
+}
+
+export interface Rect2D {
+  x: number; // centro X
+  z: number; // centro Z
+  w: number; // largura (eixo X)
+  d: number; // profundidade (eixo Z)
+}
+
+export type ObstacleKind =
+  | 'building'
+  | 'wall'
+  | 'crate'
+  | 'dumpster'
+  | 'car'
+  | 'bush'
+  | 'tree'
+  | 'bench'
+  | 'stall'
+  | 'gate';
+
+export interface ObstacleDef extends Rect2D {
+  id: string;
+  kind: ObstacleKind;
+  height: number;
+  color?: string;
+  accentColor?: string;
+  blocksVision: boolean;
+  /** Quando true, protege a criança da visão inimiga se ela estiver ABAIXADA. */
+  lowCover: boolean;
+  /** Quando true, a criança pode pular por cima se a altura permitir. */
+  jumpable?: boolean;
+  /** Rótulo educativo opcional mostrado ao se aproximar. */
+  labelWordKey?: string;
+  /** Rotação visual opcional em radianos (para orientação de carros/bancos alinhados ao AABB). */
+  facingY?: number;
+}
+
+export type InteractableKind = 'stone' | 'sign' | 'hideSpot' | 'parent';
+
+export interface InteractableDef {
+  id: string;
+  kind: InteractableKind;
+  x: number;
+  z: number;
+  labelWordKey: string;
+  text?: string;
+  color?: string;
+  parentVariant?: 'mom' | 'dad';
+  collected?: boolean;
+}
+
+export interface StreetLightDef {
+  x: number;
+  z: number;
+  color: string;
+  intensity: number;
+  distance: number;
+  flicker?: boolean;
+  hasPole?: boolean;
+}
+
+export interface EnemyDef {
+  id: string;
+  kind: 'thief';
+  name: string;
+  waypoints: Vec2[];
+  patrolSpeed: number;
+  investigateSpeed: number;
+  chaseSpeed: number;
+  visionRange: number;
+  visionHalfAngleRad: number;
+  hearingRadius: number;
+  startIndex?: number;
+}
+
+export type EnemyState = 'patrol' | 'investigate' | 'chase';
+
+export interface EnemyRuntime {
+  def: EnemyDef;
+  x: number;
+  z: number;
+  facingAngle: number; // 0 = +Z, atan2(dx, dz)
+  waypointIndex: number;
+  state: EnemyState;
+  alertProgress: number; // 0..1
+  investigateTarget: Vec2 | null;
+  waitTimer: number;
+  walkCycle: number;
+  scanOffset: number;
+}
+
+export interface SoundWave {
+  id: number;
+  x: number;
+  z: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  label?: string;
+  age: number;
+  duration: number;
+  source: 'player' | 'stone' | 'enemy';
+}
+
+export interface ThrownObject {
+  startX: number;
+  startZ: number;
+  targetX: number;
+  targetZ: number;
+  progress: number;
+  duration: number;
+  kind: 'stone';
+}
+
+export interface LiteracyWord {
+  key: string;
+  word: string;
+  syllables: string[];
+  icon: string;
+  spoken: string;
+  sentence: string;
+}
+
+export interface DiaryEntry {
+  phaseNumber: number;
+  title: string;
+  antagonistName: string;
+  badgeEmoji: string;
+  badgeSubtitle: string;
+  wordKeys: string[];
+  safetyTip: string;
+  safetyTipSyllables: string;
+}
+
+export interface ExitZoneDef extends Rect2D {
+  labelWordKey: string;
+  initiallyOpen: boolean;
+}
+
+export interface LevelBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface LevelDef {
+  id: LevelId;
+  number: number; // 0 = prólogo, 1 = fase 1
+  totalPhases: number;
+  title: string;
+  subtitle: string;
+  mode: 'sunset' | 'night';
+  bounds: LevelBounds;
+  spawn: Vec2;
+  spawnFacing: number;
+  exitZone: ExitZoneDef;
+  obstacles: ObstacleDef[];
+  interactables: InteractableDef[];
+  streetLights: StreetLightDef[];
+  enemies: EnemyDef[];
+  activeSkills: SkillId[];
+  wordKeys: string[];
+  introSpeech: string;
+  introBannerWordKey: string;
+  hintText: string;
+  caughtHint: string;
+  showBeacon: boolean;
+  beaconZ: number;
+  diaryEntry?: DiaryEntry;
+}
+
+export interface PlayerProfile {
+  protagonistId: ProtagonistId;
+  playerName: string;
+  backpackColor: BackpackColor;
+  readingLevel: ReadingLevel;
+  audioEnabled: boolean;
+  sfxEnabled: boolean;
+}
+
+export interface SaveState {
+  profile: PlayerProfile;
+  unlockedDiaryPhases: number[];
+  completedPhases: number[];
+}
+
+export interface GameSnapshot {
+  screen: 'title' | 'playing' | 'caught' | 'victory';
+  level: LevelDef;
+  stamina: number; // 0..100
+  crouching: boolean;
+  sneaking: boolean;
+  running: boolean;
+  hiddenInCover: boolean;
+  holdingStone: boolean;
+  aimingThrow: boolean;
+  bannerWordKey: string;
+  bannerCustomText?: string;
+  prologueStage?: 'find_bush' | 'transition' | 'go_exit';
+  elapsedTime: number;
+  stonesThrown: number;
+  caughtCount: number;
+  muted: boolean;
+  maxAlertLevel: number;
+}
+
+export const BACKPACK_HEX: Record<BackpackColor, string> = {
+  red: '#ef4444',
+  yellow: '#f59e0b',
+  blue: '#38bdf8',
+  green: '#22c55e',
+};

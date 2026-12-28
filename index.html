@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Contos Marcantes — O Caminho de Volta</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1626'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%2338bdf8'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23e0f2fe'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="Jogo 3D de suspense lúdico e alfabetização visual para crianças em fase de leitura. Ajude Léo ou Lia a voltar para os pais seguindo a luz azul da Delegacia."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Viewport 3D (Three.js) -->
+      <div id="scene-container" aria-label="Cenário 3D do jogo Contos Marcantes"></div>
+
+      <!-- Camada da Tela Inicial -->
+      <section id="screen-title" class="overlay-screen">
+        <div class="title-card">
+          <div class="brand-row">
+            <span class="beacon-dot" aria-hidden="true"></span>
+            <span class="brand-kicker">Suspense Lúdico &amp; Alfabetização</span>
+          </div>
+          <h1 class="game-title">Contos Marcantes</h1>
+          <p class="game-subtitle">O Caminho de Volta até a luz azul da Delegacia</p>
+
+          <div class="picker-grid">
+            <div class="picker-group">
+              <span class="picker-label">Escolha quem você quer ser</span>
+              <div class="character-row">
+                <button type="button" id="btn-pick-leo" class="char-btn active" data-protagonist="leo">
+                  <span class="char-emoji" aria-hidden="true">👦</span>
+                  <span class="char-name">LÉO</span>
+                </button>
+                <button type="button" id="btn-pick-lia" class="char-btn" data-protagonist="lia">
+                  <span class="char-emoji" aria-hidden="true">👧</span>
+                  <span class="char-name">LIA</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="picker-group">
+              <span class="picker-label">Cor da mochila</span>
+              <div class="color-row">
+                <button type="button" class="swatch-btn" data-color="red" aria-label="Mochila vermelha" style="--swatch:#ef4444"></button>
+                <button type="button" class="swatch-btn active" data-color="yellow" aria-label="Mochila amarela" style="--swatch:#f59e0b"></button>
+                <button type="button" class="swatch-btn" data-color="blue" aria-label="Mochila azul" style="--swatch:#38bdf8"></button>
+                <button type="button" class="swatch-btn" data-color="green" aria-label="Mochila verde" style="--swatch:#22c55e"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="name-reading-row">
+            <label class="name-field">
+              <span class="picker-label">Seu nome (opcional)</span>
+              <input id="input-player-name" type="text" maxlength="14" placeholder="Ex.: Léo" />
+            </label>
+            <div class="picker-group reading-group">
+              <span class="picker-label">Nível de leitura</span>
+              <div class="reading-tabs">
+                <button type="button" class="read-tab" data-level="pre">Pré-leitor</button>
+                <button type="button" class="read-tab active" data-level="syllables">Sílabas</button>
+                <button type="button" class="read-tab" data-level="sentences">Frases</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="title-actions">
+            <button type="button" id="btn-start-prologue" class="btn-primary">
+              <span>▶ Começar História</span>
+              <small>Prólogo + Fase 1</small>
+            </button>
+            <button type="button" id="btn-start-phase1" class="btn-secondary">
+              <span>🔦 Ir direto para Fase 1</span>
+              <small>Os Ladrões do Beco</small>
+            </button>
+            <button type="button" id="btn-open-diary-title" class="btn-ghost">
+              <span>📓 Diário de Coragem</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- HUD durante o jogo -->
+      <div id="hud" class="hidden" aria-live="polite">
+        <div class="hud-top">
+          <div class="hud-cluster hud-left">
+            <div class="portrait-badge" id="hud-portrait">👦</div>
+            <div class="hud-meta">
+              <div class="hud-name" id="hud-name">LÉO</div>
+              <div class="stamina-wrap" title="Fôlego para correr">
+                <span class="stamina-icon" aria-hidden="true">👟</span>
+                <div class="stamina-track">
+                  <div class="stamina-fill" id="hud-stamina-fill"></div>
+                </div>
+              </div>
+            </div>
+            <button type="button" id="btn-toggle-audio" class="hud-icon-btn" title="Ligar/Desligar som e voz">🔊</button>
+          </div>
+
+          <button type="button" id="hud-literacy-banner" class="literacy-banner" title="Clique para ouvir a palavra">
+            <span class="banner-word" id="hud-banner-word"></span>
+            <span class="banner-sub" id="hud-banner-sub"></span>
+          </button>
+
+          <div class="hud-cluster hud-right">
+            <div class="beacon-progress" id="hud-progress">
+              <span class="beacon-mini" aria-hidden="true"></span>
+              <span id="hud-progress-label">Fase 1 / 11</span>
+            </div>
+            <button type="button" id="btn-restart" class="hud-icon-btn" title="Reiniciar fase (R)">↺</button>
+            <button type="button" id="btn-open-diary-hud" class="hud-icon-btn" title="Abrir Diário de Coragem">📓</button>
+            <button type="button" id="btn-menu" class="hud-icon-btn" title="Voltar ao menu">🏠</button>
+          </div>
+        </div>
+
+        <div class="cover-pill hidden" id="hud-cover-pill"></div>
+
+        <div class="hud-bottom">
+          <!-- D-Pad de apoio para toque / mouse -->
+          <div class="dpad" aria-label="Controles de movimento">
+            <button type="button" class="dpad-btn dpad-up" data-dir="up" aria-label="Andar para cima">▲</button>
+            <button type="button" class="dpad-btn dpad-left" data-dir="left" aria-label="Andar para a esquerda">◀</button>
+            <button type="button" class="dpad-btn dpad-down" data-dir="down" aria-label="Andar para baixo">▼</button>
+            <button type="button" class="dpad-btn dpad-right" data-dir="right" aria-label="Andar para a direita">▶</button>
+          </div>
+
+          <div class="skill-bar" id="hud-skill-bar">
+            <button type="button" class="skill-btn" id="btn-skill-crouch" data-skill="crouch">
+              <span class="skill-key">C</span>
+              <span class="skill-emoji" aria-hidden="true">🙈</span>
+              <span class="skill-label" id="lbl-crouch">A-BAI-XAR</span>
+            </button>
+            <button type="button" class="skill-btn" id="btn-skill-sneak" data-skill="sneak">
+              <span class="skill-key">Q</span>
+              <span class="skill-emoji" aria-hidden="true">🤫</span>
+              <span class="skill-label" id="lbl-sneak">SI-LÊN-CIO</span>
+            </button>
+            <button type="button" class="skill-btn" id="btn-skill-run" data-skill="run">
+              <span class="skill-key">Shift</span>
+              <span class="skill-emoji" aria-hidden="true">🏃</span>
+              <span class="skill-label" id="lbl-run">COR-RER</span>
+            </button>
+            <button type="button" class="skill-btn" id="btn-skill-jump" data-skill="jump">
+              <span class="skill-key">Espaço</span>
+              <span class="skill-emoji" aria-hidden="true">🦘</span>
+              <span class="skill-label" id="lbl-jump">PU-LAR</span>
+            </button>
+            <button type="button" class="skill-btn" id="btn-skill-throw" data-skill="throw">
+              <span class="skill-key">E</span>
+              <span class="skill-emoji" aria-hidden="true">🎯</span>
+              <span class="skill-label" id="lbl-throw">JO-GAR</span>
+            </button>
+          </div>
+
+          <div class="hand-slot" id="hud-hand-slot">
+            <span class="hand-caption">Mão</span>
+            <span class="hand-icon" id="hud-hand-icon">✋</span>
+            <span class="hand-word" id="hud-hand-word">Vazia</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal de Susto Lúdico (sem violência) -->
+      <div id="modal-caught" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="caught-title">
+        <div class="modal-card caught-card">
+          <div class="caught-emoji" aria-hidden="true">🔦😮</div>
+          <h2 id="caught-title">Opa! A lanterna te achou!</h2>
+          <p id="caught-tip">Tente se abaixar atrás de uma CAI-XA ou jogar uma PE-DRA para longe.</p>
+          <div class="modal-actions">
+            <button type="button" id="btn-retry-caught" class="btn-primary">TEN-TAR DE NO-VO</button>
+            <button type="button" id="btn-caught-menu" class="btn-ghost">Voltar ao menu</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal do Diário de Coragem -->
+      <div id="modal-diary" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="diary-title">
+        <div class="diary-book">
+          <button type="button" id="btn-close-diary" class="diary-close" aria-label="Fechar diário">✕</button>
+          <div class="diary-header">
+            <span class="diary-stamp" id="diary-stamp">Página 1 de 11</span>
+            <h2 id="diary-title">Diário de Coragem</h2>
+            <p class="diary-subtitle" id="diary-subtitle">Toque nas palavras para ouvir em voz alta!</p>
+          </div>
+
+          <div id="diary-content"></div>
+
+          <div class="modal-actions diary-actions" id="diary-victory-actions">
+            <button type="button" id="btn-diary-replay" class="btn-secondary">↺ Jogar Fase 1 de novo</button>
+            <button type="button" id="btn-diary-menu" class="btn-primary">Voltar ao início</button>
+          </div>
+          <p class="next-phase-teaser" id="diary-next-teaser">
+            Próxima fase em breve: <strong>Fase 2 — O Cachorro Louco</strong> 🐕
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
