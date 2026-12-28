@@ -42,7 +42,12 @@ export type ObstacleKind =
   | 'tree'
   | 'bench'
   | 'stall'
-  | 'gate';
+  | 'gate'
+  | 'busStop'
+  | 'newsstand'
+  | 'van'
+  | 'brickWall'
+  | 'trashBin';
 
 export interface ObstacleDef extends Rect2D {
   id: string;
@@ -51,14 +56,16 @@ export interface ObstacleDef extends Rect2D {
   color?: string;
   accentColor?: string;
   blocksVision: boolean;
-  /** Quando true, protege a criança da visão inimiga se ela estiver ABAIXADA. */
+  /** Quando true, protege a criança da visão inimiga SE o obstáculo estiver ENTRE a lanterna e a criança abaixada. */
   lowCover: boolean;
   /** Quando true, a criança pode pular por cima se a altura permitir. */
   jumpable?: boolean;
   /** Rótulo educativo opcional mostrado ao se aproximar. */
   labelWordKey?: string;
-  /** Rotação visual opcional em radianos (para orientação de carros/bancos alinhados ao AABB). */
+  /** Rotação visual opcional em radianos (alinhada ao AABB). */
   facingY?: number;
+  /** Quando true, pedras jogadas perto fazem barulho metálico mais alto (BLAM!). */
+  metalNoise?: boolean;
 }
 
 export type InteractableKind = 'stone' | 'sign' | 'hideSpot' | 'parent';
@@ -72,6 +79,7 @@ export interface InteractableDef {
   text?: string;
   color?: string;
   parentVariant?: 'mom' | 'dad';
+  noiseBoost?: boolean;
   collected?: boolean;
 }
 
@@ -83,6 +91,8 @@ export interface StreetLightDef {
   distance: number;
   flicker?: boolean;
   hasPole?: boolean;
+  /** Direção para onde o braço em L do poste de rua se projeta (+1 direita, -1 esquerda). */
+  armDirX?: number;
 }
 
 export interface EnemyDef {
@@ -113,6 +123,9 @@ export interface EnemyRuntime {
   waitTimer: number;
   walkCycle: number;
   scanOffset: number;
+  path: Vec2[];
+  stuckTimer: number;
+  lastPos: Vec2;
 }
 
 export interface SoundWave {
@@ -177,6 +190,8 @@ export interface LevelDef {
   title: string;
   subtitle: string;
   mode: 'sunset' | 'night';
+  /** Estilo visual do chão: parque ou rua asfaltada com faixa amarela e calçadas. */
+  groundStyle: 'park' | 'street';
   bounds: LevelBounds;
   spawn: Vec2;
   spawnFacing: number;
@@ -203,6 +218,8 @@ export interface PlayerProfile {
   readingLevel: ReadingLevel;
   audioEnabled: boolean;
   sfxEnabled: boolean;
+  /** Fallback opcional para voz robótica do navegador (desligado por padrão). */
+  browserVoiceFallback: boolean;
 }
 
 export interface SaveState {
@@ -210,6 +227,8 @@ export interface SaveState {
   unlockedDiaryPhases: number[];
   completedPhases: number[];
 }
+
+export type PrologueStage = 'find_bush' | 'parents_leaving' | 'beacon_pan' | 'go_exit';
 
 export interface GameSnapshot {
   screen: 'title' | 'playing' | 'caught' | 'victory';
@@ -223,7 +242,7 @@ export interface GameSnapshot {
   aimingThrow: boolean;
   bannerWordKey: string;
   bannerCustomText?: string;
-  prologueStage?: 'find_bush' | 'transition' | 'go_exit';
+  prologueStage?: PrologueStage;
   elapsedTime: number;
   stonesThrown: number;
   caughtCount: number;

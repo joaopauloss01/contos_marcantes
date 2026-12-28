@@ -9,6 +9,7 @@ import type {
   Vec2,
 } from '../core/types';
 import {
+  createBeaconSiren,
   createChildRig,
   createObstacleMesh,
   createParentRig,
@@ -18,7 +19,18 @@ import {
   createThiefRig,
   type CharacterRig,
   type EnemyRig,
+  type ParentRig,
 } from './modelFactory';
+
+export interface ParentAnimState {
+  id: 'mom' | 'dad';
+  x: number;
+  z: number;
+  facingAngle: number;
+  moving: boolean;
+  walkCycle: number;
+  visible: boolean;
+}
 
 interface StoneVisual {
   group: THREE.Group;
@@ -27,8 +39,12 @@ interface StoneVisual {
 }
 
 /**
- * Gerencia cena Three.js, câmera aérea 3ª pessoa estilo Resident Evil,
- * iluminação atmosférica (pôr do sol -> noite), ondas sonoras e mira de arremesso.
+ * Gerencia cena Three.js:
+ * - Rua asfaltada real (faixa amarela tracejada, calçadas com meio-fio, faixa de pedestres);
+ * - Postes em formato L;
+ * - Giroflex azul giratório (sem neblina!) na saída norte E na torre POLÍCIA;
+ * - Pais animáveis caminhando para fora da praça no Prólogo;
+ * - Panorâmica de câmera no Prólogo destacando a luz azul girando.
  */
 export class SceneManager {
   public readonly renderer: THREE.WebGLRenderer;
@@ -43,11 +59,14 @@ export class SceneManager {
   private fog: THREE.FogExp2;
 
   private childRig: CharacterRig | null = null;
+  private parentRigs = new Map<string, ParentRig>();
   private enemyRigs = new Map<string, EnemyRig>();
   private stoneVisuals = new Map<string, StoneVisual>();
   private hideSpotRing: THREE.Mesh | null = null;
   private exitGateMesh: THREE.Mesh | null = null;
   private exitGlowLight: THREE.PointLight | null = null;
+  private exitSirenGroup: THREE.Group | null = null;
+  private exitSirenRotator: THREE.Group | null = null;
   private flickerLights: Array<{ light: THREE.PointLight; base: number; phase: number }> = [];
   private beaconRotator: THREE.Group | null = null;
   private beaconGroup: THREE.Group | null = null;
@@ -63,7 +82,8 @@ export class SceneManager {
   private readonly ndc = new THREE.Vector2();
 
   private cameraTarget = new THREE.Vector3(0, 0, 0);
-  private atmosphereNightFactor = 1; // 0 = sunset, 1 = night
+  private cameraFocus = new THREE.Vector3(0, 0.4, 0);
+  private atmosphereNightFactor = 1;
   private targetNightFactor = 1;
   private shakeTime = 0;
 
@@ -84,16 +104,16 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.2;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.scene.background = this.nightSky.clone();
-    this.fog = new THREE.FogExp2(this.nightFog.getHex(), 0.022);
+    this.fog = new THREE.FogExp2(this.nightFog.getHex(), 0.017);
     this.scene.fog = this.fog;
 
     const aspect = (container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(46, aspect, 0.5, 130);
+    this.camera = new THREE.PerspectiveCamera(46, aspect, 0.5, 160);
     this.camera.position.set(0, 12.8, 12.2);
 
     this.hemiLight = new THREE.HemisphereLight('#93c5fd', '#1e293b', 0.85);
@@ -104,8 +124,8 @@ export class SceneManager {
     this.dirLight.castShadow = true;
     this.dirLight.shadow.mapSize.set(1024, 1024);
     this.dirLight.shadow.camera.near = 2;
-    this.dirLight.shadow.camera.far = 70;
-    const d = 28;
+    this.dirLight.shadow.camera.far = 90;
+    const d = 36;
     this.dirLight.shadow.camera.left = -d;
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
@@ -114,7 +134,6 @@ export class SceneManager {
 
     this.scene.add(this.levelGroup, this.fxGroup);
 
-    // Pedra arremessada em arco
     this.thrownMesh = new THREE.Mesh(
       new THREE.DodecahedronGeometry(0.22, 0),
       new THREE.MeshStandardMaterial({
@@ -126,7 +145,6 @@ export class SceneManager {
     this.thrownMesh.visible = false;
     this.fxGroup.add(this.thrownMesh);
 
-    // Linha tracejada da mira de arremesso
     const aimGeo = new THREE.BufferGeometry();
     aimGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(20 * 3), 3));
     this.aimLine = new THREE.Line(
@@ -156,7 +174,6 @@ export class SceneManager {
     this.aimTargetRing.visible = false;
     this.fxGroup.add(this.aimTargetRing);
 
-    // Guia visual sutil azul quando a criança fica parada
     const arrowShape = new THREE.Shape();
     arrowShape.moveTo(0, 0.65);
     arrowShape.lineTo(0.42, -0.35);
@@ -171,7 +188,8 @@ export class SceneManager {
         color: '#38bdf8',
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.78,
+        fog: false,
       })
     );
     this.guideArrow.position.y = 0.09;
@@ -200,12 +218,15 @@ export class SceneManager {
     backpackColor: BackpackColor
   ): void {
     this.clearGroup(this.levelGroup);
+    this.parentRigs.clear();
     this.enemyRigs.clear();
     this.stoneVisuals.clear();
     this.flickerLights = [];
     this.hideSpotRing = null;
     this.exitGateMesh = null;
     this.exitGlowLight = null;
+    this.exitSirenGroup = null;
+    this.exitSirenRotator = null;
     this.beaconRotator = null;
     this.beaconGroup = null;
     this.clearSoundWaves();
@@ -214,38 +235,76 @@ export class SceneManager {
     this.targetNightFactor = this.atmosphereNightFactor;
     this.applyAtmosphere(this.atmosphereNightFactor);
 
-    // Chão principal
-    const groundW = level.bounds.maxX - level.bounds.minX + 16;
-    const groundD = level.bounds.maxZ - level.bounds.minZ + 22;
-    const groundColor = level.mode === 'sunset' ? '#3d6e42' : '#1e293b';
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(groundW, groundD),
-      new THREE.MeshStandardMaterial({ color: groundColor, roughness: 0.94, metalness: 0.05 })
-    );
-    ground.rotation.x = -Math.PI * 0.5;
-    ground.position.set(
-      (level.bounds.minX + level.bounds.maxX) * 0.5,
-      0,
-      (level.bounds.minZ + level.bounds.maxZ) * 0.5 - 3
-    );
-    ground.receiveShadow = true;
-    this.levelGroup.add(ground);
+    const lenZ = level.bounds.maxZ - level.bounds.minZ;
+    const midZ = (level.bounds.minZ + level.bounds.maxZ) * 0.5;
+    const groundW = level.bounds.maxX - level.bounds.minX + 18;
+    const groundD = lenZ + 34;
 
-    // Faixa de calçada / caminho central para guiar o olhar da criança
-    const pathMat = new THREE.MeshStandardMaterial({
-      color: level.mode === 'sunset' ? '#c2b280' : '#273549',
-      roughness: 0.9,
-    });
-    const path = new THREE.Mesh(
-      new THREE.PlaneGeometry(level.mode === 'sunset' ? 4.2 : 12.0, level.bounds.maxZ - level.bounds.minZ + 2),
-      pathMat
-    );
-    path.rotation.x = -Math.PI * 0.5;
-    path.position.set(0, 0.015, (level.bounds.minZ + level.bounds.maxZ) * 0.5);
-    path.receiveShadow = true;
-    this.levelGroup.add(path);
+    if (level.groundStyle === 'street') {
+      // Asfalto escuro realista
+      const asphalt = new THREE.Mesh(
+        new THREE.PlaneGeometry(groundW, groundD),
+        new THREE.MeshStandardMaterial({ color: '#1b2430', roughness: 0.94, metalness: 0.04 })
+      );
+      asphalt.rotation.x = -Math.PI * 0.5;
+      asphalt.position.set(0, 0, midZ - 6);
+      asphalt.receiveShadow = true;
+      this.levelGroup.add(asphalt);
 
-    // Obstáculos greybox
+      // Calçadas elevadas com meio-fio cinza nos dois lados (x: -7..-11.8 e 7..11.8)
+      const sidewalkMat = new THREE.MeshStandardMaterial({ color: '#3b4656', roughness: 0.92 });
+      const curbMat = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.85 });
+      [-9.5, 9.5].forEach((sx) => {
+        const sw = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.14, lenZ + 6), sidewalkMat);
+        sw.position.set(sx, 0.07, midZ);
+        sw.receiveShadow = true;
+        this.levelGroup.add(sw);
+        const curbX = sx < 0 ? -7.0 : 7.0;
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, lenZ + 6), curbMat);
+        curb.position.set(curbX, 0.08, midZ);
+        this.levelGroup.add(curb);
+      });
+
+      // Faixa amarela central tracejada
+      const dashMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
+      for (let dz = level.bounds.maxZ - 1.5; dz >= level.bounds.minZ + 4.5; dz -= 3.6) {
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 1.8), dashMat);
+        dash.rotation.x = -Math.PI * 0.5;
+        dash.position.set(0, 0.02, dz);
+        this.levelGroup.add(dash);
+      }
+
+      // Faixa de pedestres branca perto da saída norte
+      const stripeMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
+      for (let sx = -5.6; sx <= 5.6; sx += 1.4) {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 2.4), stripeMat);
+        stripe.rotation.x = -Math.PI * 0.5;
+        stripe.position.set(sx, 0.025, level.exitZone.z + 2.4);
+        this.levelGroup.add(stripe);
+      }
+    } else {
+      // Gramado do parque / praça (Prólogo)
+      const grass = new THREE.Mesh(
+        new THREE.PlaneGeometry(groundW, groundD),
+        new THREE.MeshStandardMaterial({ color: '#3b6b40', roughness: 0.94, metalness: 0.04 })
+      );
+      grass.rotation.x = -Math.PI * 0.5;
+      grass.position.set(0, 0, midZ - 6);
+      grass.receiveShadow = true;
+      this.levelGroup.add(grass);
+
+      // Trilha central de pedra/areia por onde os pais caminham embora
+      const path = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.6, lenZ + 8),
+        new THREE.MeshStandardMaterial({ color: '#c2b280', roughness: 0.9 })
+      );
+      path.rotation.x = -Math.PI * 0.5;
+      path.position.set(0, 0.015, midZ);
+      path.receiveShadow = true;
+      this.levelGroup.add(path);
+    }
+
+    // Obstáculos greybox urbanos / praça
     for (const obs of level.obstacles) {
       this.levelGroup.add(createObstacleMesh(obs));
     }
@@ -256,7 +315,8 @@ export class SceneManager {
       new THREE.MeshBasicMaterial({
         color: '#38bdf8',
         transparent: true,
-        opacity: level.exitZone.initiallyOpen ? 0.36 : 0.08,
+        opacity: level.exitZone.initiallyOpen ? 0.42 : 0.08,
+        fog: false,
       })
     );
     exitPad.rotation.x = -Math.PI * 0.5;
@@ -264,21 +324,28 @@ export class SceneManager {
     this.exitGateMesh = exitPad;
     this.levelGroup.add(exitPad);
 
-    // Arco de saída
-    const archMat = new THREE.MeshStandardMaterial({ color: '#0284c7', metalness: 0.4, roughness: 0.45 });
-    const leftPost = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.6, 0.45), archMat);
-    leftPost.position.set(level.exitZone.x - level.exitZone.w * 0.5, 1.8, level.exitZone.z - 0.6);
-    const rightPost = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.6, 0.45), archMat);
-    rightPost.position.set(level.exitZone.x + level.exitZone.w * 0.5, 1.8, level.exitZone.z - 0.6);
+    // Arco de saída com GIROFLEX AZUL visível direto no portão!
+    const archMat = new THREE.MeshStandardMaterial({ color: '#0284c7', metalness: 0.45, roughness: 0.4 });
+    const leftPost = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.8, 0.45), archMat);
+    leftPost.position.set(level.exitZone.x - level.exitZone.w * 0.5, 1.9, level.exitZone.z - 0.6);
+    const rightPost = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.8, 0.45), archMat);
+    rightPost.position.set(level.exitZone.x + level.exitZone.w * 0.5, 1.9, level.exitZone.z - 0.6);
     const topBar = new THREE.Mesh(new THREE.BoxGeometry(level.exitZone.w + 0.6, 0.48, 0.48), archMat);
-    topBar.position.set(level.exitZone.x, 3.6, level.exitZone.z - 0.6);
+    topBar.position.set(level.exitZone.x, 3.8, level.exitZone.z - 0.6);
     this.levelGroup.add(leftPost, rightPost, topBar);
 
-    this.exitGlowLight = new THREE.PointLight('#38bdf8', level.exitZone.initiallyOpen ? 26 : 4, 16, 1.2);
-    this.exitGlowLight.position.set(level.exitZone.x, 2.4, level.exitZone.z + 0.4);
+    const exitSiren = createBeaconSiren(0.85);
+    exitSiren.group.position.set(level.exitZone.x, 4.18, level.exitZone.z - 0.6);
+    exitSiren.group.visible = level.exitZone.initiallyOpen;
+    this.exitSirenGroup = exitSiren.group;
+    this.exitSirenRotator = exitSiren.rotator;
+    this.levelGroup.add(exitSiren.group);
+
+    this.exitGlowLight = new THREE.PointLight('#38bdf8', level.exitZone.initiallyOpen ? 36 : 4, 22, 1.2);
+    this.exitGlowLight.position.set(level.exitZone.x, 2.8, level.exitZone.z + 0.8);
     this.levelGroup.add(this.exitGlowLight);
 
-    // Interativos (pedras, placas, pais, arbusto-alvo)
+    // Interativos
     for (const item of level.interactables) {
       if (item.kind === 'stone') {
         const visual = createStoneMesh();
@@ -290,17 +357,18 @@ export class SceneManager {
         sign.position.set(item.x, 0, item.z);
         this.levelGroup.add(sign);
       } else if (item.kind === 'parent') {
-        const parent = createParentRig(item.parentVariant ?? 'mom');
-        parent.position.set(item.x, 0, item.z);
-        parent.rotation.y = 0; // olhando para o filho ao sul
-        this.levelGroup.add(parent);
+        const rig = createParentRig(item.parentVariant ?? 'mom');
+        rig.root.position.set(item.x, 0, item.z);
+        rig.root.rotation.y = 0;
+        this.levelGroup.add(rig.root);
+        this.parentRigs.set(item.id, rig);
       } else if (item.kind === 'hideSpot') {
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(0.95, 1.28, 32),
           new THREE.MeshBasicMaterial({
             color: '#4ade80',
             transparent: true,
-            opacity: 0.78,
+            opacity: 0.82,
             side: THREE.DoubleSide,
           })
         );
@@ -311,10 +379,12 @@ export class SceneManager {
       }
     }
 
-    // Postes de luz e iluminação pontual
+    // Postes de rua em formato L inclinado sobre a rua
     level.streetLights.forEach((sl, idx) => {
-      const light = new THREE.PointLight(sl.color, sl.intensity, sl.distance, 1.3);
-      light.position.set(sl.x, sl.hasPole ? 4.4 : 2.6, sl.z);
+      const armDir = sl.armDirX ?? 0;
+      const bulbX = sl.x + armDir * 1.4;
+      const light = new THREE.PointLight(sl.color, sl.intensity, sl.distance, 1.28);
+      light.position.set(bulbX, sl.hasPole ? 4.6 : 2.6, sl.z);
       this.levelGroup.add(light);
 
       if (sl.flicker) {
@@ -322,22 +392,28 @@ export class SceneManager {
       }
 
       if (sl.hasPole) {
-        const pole = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.08, 0.12, 4.6, 8),
-          new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.5, roughness: 0.5 })
-        );
-        pole.position.set(sl.x, 2.3, sl.z);
+        const poleMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.55, roughness: 0.45 });
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 5.0, 8), poleMat);
+        pole.position.set(sl.x, 2.5, sl.z);
         pole.castShadow = true;
+        this.levelGroup.add(pole);
+
+        if (armDir !== 0) {
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.12, 0.12), poleMat);
+          arm.position.set(sl.x + armDir * 0.72, 4.95, sl.z);
+          this.levelGroup.add(arm);
+        }
+
         const bulb = new THREE.Mesh(
           new THREE.SphereGeometry(0.24, 10, 10),
-          new THREE.MeshBasicMaterial({ color: sl.color })
+          new THREE.MeshBasicMaterial({ color: sl.color, fog: false })
         );
-        bulb.position.set(sl.x, 4.65, sl.z);
-        this.levelGroup.add(pole, bulb);
+        bulb.position.set(bulbX, 4.85, sl.z);
+        this.levelGroup.add(bulb);
       }
     });
 
-    // Torre/Farol azul giratório da Delegacia ao longe no horizonte
+    // Torre da Delegacia com giroflex azul gigante ao norte
     if (level.showBeacon) {
       const beacon = createPoliceBeaconTower();
       beacon.group.position.set(0, 0, level.beaconZ);
@@ -361,6 +437,7 @@ export class SceneManager {
     }
 
     this.cameraTarget.set(level.spawn.x, 0, level.spawn.z);
+    this.cameraFocus.set(level.spawn.x, 0.4, level.spawn.z - 2.4);
   }
 
   public setTargetNight(isNight: boolean): void {
@@ -369,10 +446,13 @@ export class SceneManager {
 
   public openExitGateVisual(): void {
     if (this.exitGateMesh) {
-      (this.exitGateMesh.material as THREE.MeshBasicMaterial).opacity = 0.42;
+      (this.exitGateMesh.material as THREE.MeshBasicMaterial).opacity = 0.46;
     }
     if (this.exitGlowLight) {
-      this.exitGlowLight.intensity = 30;
+      this.exitGlowLight.intensity = 38;
+    }
+    if (this.exitSirenGroup) {
+      this.exitSirenGroup.visible = true;
     }
     if (this.beaconGroup) {
       this.beaconGroup.visible = true;
@@ -419,32 +499,34 @@ export class SceneManager {
       holdingStone: boolean;
       walkCycle: number;
     };
+    parents: ParentAnimState[];
     enemies: EnemyRuntime[];
     soundWaves: SoundWave[];
     thrown: ThrownObject | null;
     aimPreview: { from: Vec2; to: Vec2 } | null;
     showGuideArrowTo: Vec2 | null;
+    cameraOverride?: { pos: Vec2; y: number; lookAt: Vec2 } | null;
   }): void {
     const { dt, time, level } = params;
 
-    // Transição atmosférica suave (usada no Prólogo ao anoitecer)
     if (Math.abs(this.atmosphereNightFactor - this.targetNightFactor) > 0.005) {
-      this.atmosphereNightFactor += (this.targetNightFactor - this.atmosphereNightFactor) * Math.min(1, dt * 1.45);
+      this.atmosphereNightFactor += (this.targetNightFactor - this.atmosphereNightFactor) * Math.min(1, dt * 1.15);
       this.applyAtmosphere(this.atmosphereNightFactor);
     }
 
-    // Luzes oscilantes
     for (const fl of this.flickerLights) {
       fl.light.intensity =
         fl.base * (0.86 + Math.sin(time * 9.5 + fl.phase) * 0.09 + Math.sin(time * 23 + fl.phase) * 0.05);
     }
 
-    // Farol azul da Delegacia girando
+    // Giroflex azul girando rápido e bem visível
     if (this.beaconRotator) {
-      this.beaconRotator.rotation.y = time * 1.9;
+      this.beaconRotator.rotation.y = time * 4.0;
+    }
+    if (this.exitSirenRotator) {
+      this.exitSirenRotator.rotation.y = time * 4.8;
     }
 
-    // Pulso das pedras brilhantes e do arbusto do Prólogo
     this.stoneVisuals.forEach((sv, idxStr) => {
       if (!sv.group.visible) return;
       const offset = idxStr.length * 0.7;
@@ -464,6 +546,16 @@ export class SceneManager {
       this.childRig.setPose(params.playerPose);
     }
 
+    // Atualiza pais animados (caminhando para longe no Prólogo)
+    for (const ps of params.parents) {
+      const rig = this.parentRigs.get(ps.id);
+      if (!rig) continue;
+      rig.root.visible = ps.visible;
+      rig.root.position.set(ps.x, 0, ps.z);
+      rig.root.rotation.y = ps.facingAngle;
+      rig.setWalking(ps.moving, ps.walkCycle);
+    }
+
     // Atualiza inimigos
     for (const e of params.enemies) {
       const rig = this.enemyRigs.get(e.def.id);
@@ -479,10 +571,8 @@ export class SceneManager {
       rig.setWalkCycle(e.walkCycle, alertState);
     }
 
-    // Atualiza ondas sonoras
     this.syncSoundWaves(params.soundWaves);
 
-    // Atualiza pedra voando em arco
     if (params.thrown) {
       this.thrownMesh.visible = true;
       const p = params.thrown.progress;
@@ -496,7 +586,6 @@ export class SceneManager {
       this.thrownMesh.visible = false;
     }
 
-    // Arco pontilhado de mira
     if (params.aimPreview) {
       const { from, to } = params.aimPreview;
       const attr = this.aimLine.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -517,7 +606,6 @@ export class SceneManager {
       this.aimTargetRing.visible = false;
     }
 
-    // Seta guia sutil caso a criança fique parada procurando a saída
     if (params.showGuideArrowTo) {
       const dx = params.showGuideArrowTo.x - params.playerPos.x;
       const dz = params.showGuideArrowTo.z - params.playerPos.z;
@@ -533,14 +621,32 @@ export class SceneManager {
       this.guideArrow.visible = false;
     }
 
-    // Câmera aérea elevada estilo Resident Evil clássico com tracking suave
+    // Câmera aérea elevada estilo Resident Evil com suporte a panorâmica cinematográfica
     if (params.screen === 'title') {
-      const orbitX = Math.sin(time * 0.24) * 5.2;
-      const orbitZ = -3.0 + Math.cos(time * 0.18) * 3.0;
+      const orbitX = Math.sin(time * 0.24) * 5.0;
+      const orbitZ = -18.0 + Math.cos(time * 0.18) * 3.5;
       this.camera.position.set(orbitX, 11.4, orbitZ + 12.2);
-      this.camera.lookAt(0, 1.0, -8.5);
+      this.camera.lookAt(0, 2.2, -36.0);
+    } else if (params.cameraOverride) {
+      const desiredPos = new THREE.Vector3(
+        params.cameraOverride.pos.x,
+        params.cameraOverride.y,
+        params.cameraOverride.pos.z
+      );
+      const desiredLook = new THREE.Vector3(
+        params.cameraOverride.lookAt.x,
+        2.2,
+        params.cameraOverride.lookAt.z
+      );
+      this.camera.position.lerp(desiredPos, Math.min(1, dt * 3.2));
+      this.cameraFocus.lerp(desiredLook, Math.min(1, dt * 3.5));
+      this.camera.lookAt(this.cameraFocus);
     } else {
-      const desiredX = THREE.MathUtils.clamp(params.playerPos.x * 0.72, level.bounds.minX + 5.5, level.bounds.maxX - 5.5);
+      const desiredX = THREE.MathUtils.clamp(
+        params.playerPos.x * 0.68,
+        level.bounds.minX + 5.5,
+        level.bounds.maxX - 5.5
+      );
       const desiredZ = params.playerPos.z;
       this.cameraTarget.x += (desiredX - this.cameraTarget.x) * Math.min(1, dt * 4.5);
       this.cameraTarget.z += (desiredZ - this.cameraTarget.z) * Math.min(1, dt * 4.5);
@@ -554,12 +660,15 @@ export class SceneManager {
         shakeY = (Math.random() - 0.5) * mag;
       }
 
-      this.camera.position.set(
+      const desiredPos = new THREE.Vector3(
         this.cameraTarget.x + shakeX,
         12.4 + shakeY,
-        this.cameraTarget.z + 10.8
+        this.cameraTarget.z + 10.6
       );
-      this.camera.lookAt(this.cameraTarget.x, 0.4, this.cameraTarget.z - 2.4);
+      this.camera.position.lerp(desiredPos, Math.min(1, dt * 5.0));
+      const lookTarget = new THREE.Vector3(this.cameraTarget.x, 0.5, this.cameraTarget.z - 2.6);
+      this.cameraFocus.lerp(lookTarget, Math.min(1, dt * 5.5));
+      this.camera.lookAt(this.cameraFocus);
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -572,11 +681,11 @@ export class SceneManager {
 
     this.scene.background = bg;
     this.fog.color.copy(fogCol);
-    this.fog.density = THREE.MathUtils.lerp(0.011, 0.021, night);
+    this.fog.density = THREE.MathUtils.lerp(0.01, 0.0165, night);
     this.dirLight.color.copy(dirCol);
-    this.dirLight.intensity = THREE.MathUtils.lerp(1.35, 0.78, night);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(1.05, 0.65, night);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.12, 1.18, night);
+    this.dirLight.intensity = THREE.MathUtils.lerp(1.35, 0.82, night);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(1.05, 0.68, night);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.12, 1.2, night);
   }
 
   private syncSoundWaves(waves: SoundWave[]): void {
@@ -586,13 +695,14 @@ export class SceneManager {
       let mesh = this.soundWaveMeshes.get(w.id);
       if (!mesh) {
         mesh = new THREE.Mesh(
-          new THREE.RingGeometry(0.84, 1.0, 36),
+          new THREE.RingGeometry(0.88, 1.0, 40),
           new THREE.MeshBasicMaterial({
             color: w.color,
             transparent: true,
-            opacity: 0.75,
+            opacity: 0.78,
             side: THREE.DoubleSide,
             depthWrite: false,
+            fog: false,
           })
         );
         mesh.rotation.x = -Math.PI * 0.5;
@@ -627,8 +737,7 @@ export class SceneManager {
 
   private clearGroup(group: THREE.Group): void {
     while (group.children.length > 0) {
-      const child = group.children[0];
-      group.remove(child);
+      group.remove(group.children[0]);
     }
   }
 }

@@ -24,6 +24,7 @@
     <div id="app">
       <!-- Viewport 3D (Three.js) -->
       <div id="scene-container" aria-label="Cenário 3D do jogo Contos Marcantes"></div>
+      <div id="danger-vignette" aria-hidden="true"></div>
 
       <!-- Camada da Tela Inicial -->
       <section id="screen-title" class="overlay-screen">
@@ -76,6 +77,11 @@
             </div>
           </div>
 
+          <label class="voice-opt-row">
+            <input id="chk-browser-voice" type="checkbox" />
+            <span>Voz temporária do navegador (desligada por padrão — aguardando áudios MP3)</span>
+          </label>
+
           <div class="title-actions">
             <button type="button" id="btn-start-prologue" class="btn-primary">
               <span>▶ Começar História</span>
@@ -83,7 +89,7 @@
             </button>
             <button type="button" id="btn-start-phase1" class="btn-secondary">
               <span>🔦 Ir direto para Fase 1</span>
-              <small>Os Ladrões do Beco</small>
+              <small>Os Ladrões da Rua</small>
             </button>
             <button type="button" id="btn-open-diary-title" class="btn-ghost">
               <span>📓 Diário de Coragem</span>

@@ -1,14 +1,18 @@
 import { PHASE_01_THIEVES } from '../core/levels/phase01_thieves';
 import { PROLOGUE_LEVEL } from '../core/levels/prologue';
-import { getWord, speakPtBR, stopSpeech } from '../core/literacy';
+import { getWord } from '../core/literacy';
 import {
+  buildNavGrid,
   distance2D,
+  findNearestWalkable,
+  findPathAStar,
   hasLineOfSight,
-  isNearLowCover,
+  isActuallyShieldedFromEnemies,
   isPointInRect,
   isPointInVisionCone,
   lerpAngle,
   resolveCircleRectCollisions,
+  type NavGrid,
 } from '../core/physics2d';
 import type {
   EnemyRuntime,
@@ -16,15 +20,17 @@ import type {
   LevelDef,
   LevelId,
   PlayerProfile,
+  PrologueStage,
   SaveState,
   SoundWave,
   ThrownObject,
   Vec2,
 } from '../core/types';
-import { SceneManager } from '../render/sceneManager';
+import { SceneManager, type ParentAnimState } from '../render/sceneManager';
 import { soundFX } from '../render/soundFX';
+import { voicePlayer } from '../render/voicePlayer';
 
-const STORAGE_KEY = 'contos_marcantes_save_v1';
+const STORAGE_KEY = 'contos_marcantes_save_v2';
 
 const DEFAULT_SAVE: SaveState = {
   profile: {
@@ -34,6 +40,7 @@ const DEFAULT_SAVE: SaveState = {
     readingLevel: 'syllables',
     audioEnabled: true,
     sfxEnabled: true,
+    browserVoiceFallback: false,
   },
   unlockedDiaryPhases: [],
   completedPhases: [],
@@ -53,8 +60,9 @@ export class GameEngine {
   private save: SaveState;
   private screen: 'title' | 'playing' | 'caught' | 'victory' = 'title';
   private level: LevelDef = PHASE_01_THIEVES;
+  private navGrid: NavGrid | null = null;
 
-  private playerPos: Vec2 = { x: 0, z: 7.5 };
+  private playerPos: Vec2 = { x: 0, z: 9.6 };
   private playerFacing = Math.PI;
   private playerWalkCycle = 0;
   private stamina = 100;
@@ -71,12 +79,13 @@ export class GameEngine {
 
   private collectedStones = new Set<string>();
   private enemies: EnemyRuntime[] = [];
+  private parents: ParentAnimState[] = [];
   private soundWaves: SoundWave[] = [];
   private nextWaveId = 1;
   private thrown: ThrownObject | null = null;
 
-  private prologueStage: 'find_bush' | 'transition' | 'go_exit' = 'find_bush';
-  private prologueTransitionTimer = 0;
+  private prologueStage: PrologueStage = 'find_bush';
+  private prologueTimer = 0;
   private exitOpen = true;
 
   private bannerWordKey = 'pare';
@@ -96,6 +105,7 @@ export class GameEngine {
   constructor(container: HTMLElement) {
     this.save = this.loadSave();
     soundFX.enabled = this.save.profile.sfxEnabled;
+    void voicePlayer.init();
 
     this.sceneManager = new SceneManager(container);
     this.loadLevelInternal(PHASE_01_THIEVES, true);
@@ -128,7 +138,6 @@ export class GameEngine {
     };
     soundFX.enabled = this.save.profile.sfxEnabled;
     this.persistSave();
-    // Atualiza o personagem visível no fundo da tela inicial
     if (this.screen === 'title') {
       this.sceneManager.loadLevel(
         this.level,
@@ -143,11 +152,16 @@ export class GameEngine {
   public startLevel(levelId: LevelId): void {
     soundFX.unlock();
     soundFX.playClick();
-    stopSpeech();
+    voicePlayer.stop();
     this.screen = 'playing';
     this.loadLevelInternal(LEVELS[levelId], false);
     this.emit();
-    speakPtBR(this.level.introSpeech, this.save.profile.audioEnabled);
+    const clipId = levelId === 'prologue' ? 'prologue_intro' : 'phase01_intro';
+    voicePlayer.playClip(clipId, {
+      audioEnabled: this.save.profile.audioEnabled,
+      allowBrowserFallback: this.save.profile.browserVoiceFallback,
+      fallbackText: this.level.introSpeech,
+    });
   }
 
   public restartLevel(): void {
@@ -156,7 +170,7 @@ export class GameEngine {
 
   public goToTitle(): void {
     soundFX.playClick();
-    stopSpeech();
+    voicePlayer.stop();
     this.screen = 'title';
     this.aimingThrow = false;
     this.loadLevelInternal(PHASE_01_THIEVES, true);
@@ -166,7 +180,7 @@ export class GameEngine {
   public toggleAudio(): void {
     const next = !this.save.profile.audioEnabled;
     this.updateProfile({ audioEnabled: next, sfxEnabled: next });
-    if (!next) stopSpeech();
+    if (!next) voicePlayer.stop();
     else soundFX.playClick();
   }
 
@@ -178,7 +192,10 @@ export class GameEngine {
     if (this.crouching && this.level.id === 'prologue' && this.prologueStage === 'find_bush') {
       this.checkPrologueHideTrigger();
     }
-    if (this.crouching && isNearLowCover(this.playerPos, this.level.obstacles)) {
+    if (
+      this.crouching &&
+      isActuallyShieldedFromEnemies(this.playerPos, true, this.enemies, this.level.obstacles)
+    ) {
       this.bannerWordKey = 'escondido';
       this.bannerCustomText = undefined;
     }
@@ -214,21 +231,18 @@ export class GameEngine {
     if (this.screen !== 'playing') return;
     soundFX.unlock();
     if (!this.holdingStone) {
-      speakPtBR('Pegue uma pedra brilhante no chão!', this.save.profile.audioEnabled);
       this.bannerWordKey = 'pedra';
       this.bannerCustomText = 'Procure uma PE-DRA brilhante!';
       this.emit();
       return;
     }
     if (this.aimingThrow) {
-      // Segundo clique arremessa na direção para onde a criança está olhando
-      const target = this.getDefaultThrowTarget();
-      this.throwStoneTo(target);
+      this.throwStoneTo(this.getDefaultThrowTarget());
     } else {
       this.aimingThrow = true;
       soundFX.playClick();
       this.bannerWordKey = 'jogar';
-      this.bannerCustomText = 'Clique no chão ou aperte JO-GAR de novo!';
+      this.bannerCustomText = 'Clique no chão (perto da lixeira faz mais barulho!)';
       this.emit();
     }
   }
@@ -236,12 +250,12 @@ export class GameEngine {
   public speakWord(wordKey: string): void {
     soundFX.unlock();
     const w = getWord(wordKey);
-    speakPtBR(w.spoken, true);
-  }
-
-  public speakText(text: string): void {
-    soundFX.unlock();
-    speakPtBR(text, true);
+    voicePlayer.playWord(wordKey, {
+      audioEnabled: true,
+      isManualClick: true,
+      browserFallbackEnabled: true,
+      spokenText: w.spoken,
+    });
   }
 
   public getSnapshot(): GameSnapshot {
@@ -272,6 +286,7 @@ export class GameEngine {
 
   private loadLevelInternal(level: LevelDef, isTitlePreview: boolean): void {
     this.level = level;
+    this.navGrid = buildNavGrid(level.bounds, level.obstacles, 1.0, 0.52);
     this.sceneManager.loadLevel(
       level,
       this.save.profile.protagonistId,
@@ -302,25 +317,42 @@ export class GameEngine {
     this.elapsedTime = 0;
     this.stonesThrown = 0;
     this.prologueStage = 'find_bush';
-    this.prologueTransitionTimer = 0;
+    this.prologueTimer = 0;
     this.exitOpen = this.level.exitZone.initiallyOpen;
+
+    this.parents = this.level.interactables
+      .filter((i) => i.kind === 'parent')
+      .map((i) => ({
+        id: i.parentVariant ?? 'mom',
+        x: i.x,
+        z: i.z,
+        facingAngle: 0,
+        moving: false,
+        walkCycle: 0,
+        visible: true,
+      }));
 
     this.enemies = this.level.enemies.map((def) => {
       const idx = def.startIndex ?? 0;
       const start = def.waypoints[idx] ?? def.waypoints[0];
-      const next = def.waypoints[(idx + 1) % def.waypoints.length] ?? start;
+      const nextIdx = (idx + 1) % def.waypoints.length;
+      const next = def.waypoints[nextIdx] ?? start;
+      const path = this.navGrid ? findPathAStar(this.navGrid, start, next) : [next];
       return {
         def,
         x: start.x,
         z: start.z,
         facingAngle: Math.atan2(next.x - start.x, next.z - start.z),
-        waypointIndex: (idx + 1) % def.waypoints.length,
+        waypointIndex: nextIdx,
         state: 'patrol',
         alertProgress: 0,
         investigateTarget: null,
         waitTimer: 0,
         walkCycle: Math.random() * 6,
         scanOffset: 0,
+        path,
+        stuckTimer: 0,
+        lastPos: { x: start.x, z: start.z },
       };
     });
   }
@@ -371,9 +403,10 @@ export class GameEngine {
         this.triggerJump();
       } else if (code === 'KeyE' || code === 'KeyF') {
         if (this.holdingStone) {
-          const target = this.aimingThrow && this.mouseGroundTarget
-            ? this.clampThrowTarget(this.mouseGroundTarget)
-            : this.getDefaultThrowTarget();
+          const target =
+            this.aimingThrow && this.mouseGroundTarget
+              ? this.clampThrowTarget(this.mouseGroundTarget)
+              : this.getDefaultThrowTarget();
           this.throwStoneTo(target);
         } else {
           this.triggerThrowButton();
@@ -393,8 +426,8 @@ export class GameEngine {
 
   private getDefaultThrowTarget(): Vec2 {
     const raw = {
-      x: this.playerPos.x + Math.sin(this.playerFacing) * 6.2,
-      z: this.playerPos.z + Math.cos(this.playerFacing) * 6.2,
+      x: this.playerPos.x + Math.sin(this.playerFacing) * 7.2,
+      z: this.playerPos.z + Math.cos(this.playerFacing) * 7.2,
     };
     return this.clampThrowTarget(raw);
   }
@@ -402,7 +435,7 @@ export class GameEngine {
   private clampThrowTarget(target: Vec2): Vec2 {
     const dx = target.x - this.playerPos.x;
     const dz = target.z - this.playerPos.z;
-    const maxRange = 9.0;
+    const maxRange = 11.5;
     const dist = Math.hypot(dx, dz);
     let tx = target.x;
     let tz = target.z;
@@ -410,8 +443,8 @@ export class GameEngine {
       tx = this.playerPos.x + (dx / dist) * maxRange;
       tz = this.playerPos.z + (dz / dist) * maxRange;
     } else if (dist < 1.8 && dist > 0.01) {
-      tx = this.playerPos.x + (dx / dist) * 2.2;
-      tz = this.playerPos.z + (dz / dist) * 2.2;
+      tx = this.playerPos.x + (dx / dist) * 2.4;
+      tz = this.playerPos.z + (dz / dist) * 2.4;
     }
     return {
       x: Math.max(this.level.bounds.minX + 0.8, Math.min(this.level.bounds.maxX - 0.8, tx)),
@@ -438,7 +471,7 @@ export class GameEngine {
 
     soundFX.playJump();
     this.bannerWordKey = 'jogar';
-    this.bannerCustomText = 'TLEC! Olhe os ladrões indo ver!';
+    this.bannerCustomText = 'Olhe os ladrões indo checar o barulho!';
     this.emit();
   }
 
@@ -456,7 +489,6 @@ export class GameEngine {
     if (this.screen === 'playing') {
       this.updatePlaying(dt);
     } else if (this.screen === 'title') {
-      // Mantém ladrões patrulhando suavemente no fundo da tela inicial
       this.updateEnemies(dt, false);
     }
 
@@ -474,12 +506,30 @@ export class GameEngine {
     }
 
     let showGuideArrowTo: Vec2 | null = null;
-    if (this.screen === 'playing' && this.idleTimer > 6.5) {
+    if (this.screen === 'playing' && this.idleTimer > 6.0) {
       if (this.level.id === 'prologue' && this.prologueStage === 'find_bush') {
-        showGuideArrowTo = { x: 0, z: -3.4 };
+        showGuideArrowTo = { x: -4.6, z: -6.1 };
       } else if (this.exitOpen) {
         showGuideArrowTo = { x: this.level.exitZone.x, z: this.level.exitZone.z };
       }
+    }
+
+    // Panorâmica cinematográfica no Prólogo destacando o giroflex azul girando!
+    let cameraOverride: { pos: Vec2; y: number; lookAt: Vec2 } | null = null;
+    if (this.level.id === 'prologue' && this.prologueStage === 'parents_leaving') {
+      // Acompanha os pais indo embora para o sul
+      cameraOverride = {
+        pos: { x: 0, z: 14.5 },
+        y: 12.2,
+        lookAt: { x: 0, z: 2.0 },
+      };
+    } else if (this.level.id === 'prologue' && this.prologueStage === 'beacon_pan') {
+      // Mostra claramente o arco azul + torre POLÍCIA com o giroflex girando!
+      cameraOverride = {
+        pos: { x: 0, z: -2.0 },
+        y: 10.6,
+        lookAt: { x: 0, z: -26.0 },
+      };
     }
 
     this.sceneManager.update({
@@ -498,15 +548,17 @@ export class GameEngine {
         holdingStone: this.holdingStone,
         walkCycle: this.playerWalkCycle,
       },
+      parents: this.parents,
       enemies: this.enemies,
       soundWaves: this.soundWaves,
       thrown: this.thrown,
       aimPreview,
       showGuideArrowTo,
+      cameraOverride,
     });
 
     this.hudThrottle += dt;
-    if (this.screen === 'playing' && this.hudThrottle >= 0.12) {
+    if (this.screen === 'playing' && this.hudThrottle >= 0.1) {
       this.hudThrottle = 0;
       this.emit();
     }
@@ -535,14 +587,14 @@ export class GameEngine {
   private updatePlaying(dt: number): void {
     this.elapsedTime += dt;
 
-    // Pulo
     if (this.jumpTimer > 0) {
       this.jumpTimer = Math.max(0, this.jumpTimer - dt);
     }
 
-    // Movimento do jogador (travado apenas durante o piscar de anoitecer no Prólogo)
-    const canMove = !(this.level.id === 'prologue' && this.prologueStage === 'transition');
-    const moveVec = canMove ? this.readMoveVector() : { x: 0, z: 0 };
+    const inCutscene =
+      this.level.id === 'prologue' &&
+      (this.prologueStage === 'parents_leaving' || this.prologueStage === 'beacon_pan');
+    const moveVec = inCutscene ? { x: 0, z: 0 } : this.readMoveVector();
     const moving = Math.hypot(moveVec.x, moveVec.z) > 0.05;
     const running = moving && this.isRunningNow();
 
@@ -554,10 +606,10 @@ export class GameEngine {
 
     if (moving) {
       this.idleTimer = 0;
-      let speed = 4.0;
-      if (this.crouching) speed = 2.45;
-      else if (this.sneaking) speed = 2.15;
-      else if (running) speed = 6.2;
+      let speed = 4.2;
+      if (this.crouching) speed = 2.6;
+      else if (this.sneaking) speed = 2.2;
+      else if (running) speed = 6.4;
 
       const candidate = {
         x: this.playerPos.x + moveVec.x * speed * dt,
@@ -574,17 +626,16 @@ export class GameEngine {
       this.playerFacing = lerpAngle(this.playerFacing, targetAngle, dt * 12);
       this.playerWalkCycle += dt * (running ? 14 : this.crouching || this.sneaking ? 6 : 9.5);
 
-      // Ondas sonoras ao correr
       this.stepSoundTimer -= dt;
       if (this.stepSoundTimer <= 0 && this.jumpTimer <= 0) {
         if (running) {
           this.stepSoundTimer = 0.28;
           soundFX.playStep(true);
-          this.spawnSoundWave(this.playerPos.x, this.playerPos.z, 7.2, '#f59e0b', 'player');
+          this.spawnSoundWave(this.playerPos.x, this.playerPos.z, 8.5, '#f59e0b', 'player');
         } else if (!this.sneaking && !this.crouching) {
           this.stepSoundTimer = 0.48;
           soundFX.playStep(false);
-          this.spawnSoundWave(this.playerPos.x, this.playerPos.z, 2.2, '#94a3b8', 'player');
+          this.spawnSoundWave(this.playerPos.x, this.playerPos.z, 2.4, '#94a3b8', 'player');
         } else {
           this.stepSoundTimer = 0.5;
         }
@@ -593,41 +644,63 @@ export class GameEngine {
       this.idleTimer += dt;
     }
 
-    // Cobertura
-    const nearCover = isNearLowCover(this.playerPos, this.level.obstacles);
-    this.hiddenInCover = this.crouching && nearCover;
+    // Cobertura real (só aparece quando está ABAIXADO + obstáculo bloqueando a visão do inimigo!)
+    this.hiddenInCover = isActuallyShieldedFromEnemies(
+      this.playerPos,
+      this.crouching,
+      this.enemies,
+      this.level.obstacles
+    );
 
-    // Coleta automática de pedras ao se aproximar com a mão vazia
+    // Coleta automática de pedras
     if (!this.holdingStone) {
       for (const item of this.level.interactables) {
         if (item.kind !== 'stone' || this.collectedStones.has(item.id)) continue;
-        if (distance2D(this.playerPos, item) < 1.25) {
+        if (distance2D(this.playerPos, item) < 1.35) {
           this.collectedStones.add(item.id);
           this.holdingStone = true;
           this.sceneManager.setStoneCollected(item.id, true);
           soundFX.playPickup();
           this.bannerWordKey = 'pedra';
-          this.bannerCustomText = 'Você pegou uma PE-DRA! Clique no chão ou em JO-GAR.';
-          speakPtBR('Pedra! Clique onde quer jogar para despistar os ladrões.', this.save.profile.audioEnabled);
+          this.bannerCustomText = 'Você pegou uma PE-DRA! Clique no chão para jogar!';
+          voicePlayer.playClip('phase01_pickup_stone', {
+            audioEnabled: this.save.profile.audioEnabled,
+            allowBrowserFallback: this.save.profile.browserVoiceFallback,
+          });
           this.emit();
           break;
         }
       }
     }
 
-    // Atualiza pedra arremessada
+    // Pedra arremessada: se cair perto de lixeira/caçamba metálica, amplifica o som (BLAM!)
     if (this.thrown) {
       this.thrown.progress += dt / this.thrown.duration;
       if (this.thrown.progress >= 1) {
         const hitX = this.thrown.targetX;
         const hitZ = this.thrown.targetZ;
         this.thrown = null;
+
+        let nearMetal = false;
+        for (const obs of this.level.obstacles) {
+          if (!obs.metalNoise) continue;
+          if (distance2D({ x: hitX, z: hitZ }, obs) <= Math.max(obs.w, obs.d) * 0.5 + 2.5) {
+            nearMetal = true;
+            break;
+          }
+        }
+        const waveRadius = nearMetal ? 19.5 : 16.0;
+        const label = nearMetal ? 'BLAM!' : 'TLEC!';
         soundFX.playStoneBounce();
-        this.spawnSoundWave(hitX, hitZ, 11.2, '#38bdf8', 'stone', 'TLEC!');
+        this.bannerWordKey = 'jogar';
+        this.bannerCustomText = nearMetal
+          ? 'BLAM! Bateu no metal! Os ladrões ouviram bem longe!'
+          : 'TLEC! Os ladrões estão indo investigar!';
+        this.spawnSoundWave(hitX, hitZ, waveRadius, nearMetal ? '#fbbf24' : '#38bdf8', 'stone', label);
+        this.emit();
       }
     }
 
-    // Atualiza ondas sonoras
     for (let i = this.soundWaves.length - 1; i >= 0; i--) {
       const w = this.soundWaves[i];
       w.age += dt;
@@ -637,15 +710,12 @@ export class GameEngine {
       }
     }
 
-    // Fluxo especial do Prólogo
     if (this.level.id === 'prologue') {
       this.updatePrologue(dt);
     }
 
-    // Inimigos
     this.updateEnemies(dt, true);
 
-    // Saída concluída
     if (this.exitOpen && isPointInRect(this.playerPos, this.level.exitZone)) {
       if (this.level.id === 'prologue') {
         soundFX.playVictory();
@@ -659,18 +729,51 @@ export class GameEngine {
   private updatePrologue(dt: number): void {
     if (this.prologueStage === 'find_bush') {
       this.checkPrologueHideTrigger();
-    } else if (this.prologueStage === 'transition') {
-      this.prologueTransitionTimer += dt;
-      if (this.prologueTransitionTimer >= 2.2) {
-        this.prologueStage = 'go_exit';
+      return;
+    }
+
+    this.prologueTimer += dt;
+
+    if (this.prologueStage === 'parents_leaving') {
+      // 0..1.2s: pais olham para os lados procurando a criança
+      if (this.prologueTimer < 1.2) {
+        for (const p of this.parents) {
+          p.moving = false;
+          p.facingAngle = Math.PI + Math.sin(this.prologueTimer * 4.5 + (p.id === 'mom' ? 0 : 1.5)) * 0.9;
+        }
+      } else {
+        // 1.2..4.4s: pais caminham de verdade em direção ao sul (saída da praça) até sumirem!
+        for (const p of this.parents) {
+          if (p.z < 13.0) {
+            p.moving = true;
+            p.facingAngle = lerpAngle(p.facingAngle, 0, dt * 6);
+            p.z += dt * 3.8;
+            p.walkCycle += dt * 9.5;
+          } else {
+            p.moving = false;
+            p.visible = false;
+          }
+        }
+      }
+
+      if (this.prologueTimer >= 4.3) {
+        this.prologueStage = 'beacon_pan';
+        this.prologueTimer = 0;
         this.exitOpen = true;
         this.sceneManager.openExitGateVisual();
         this.bannerWordKey = 'policia';
-        this.bannerCustomText = 'Siga a luz azul da PO-LÍ-CI-A!';
-        speakPtBR(
-          'Ficou escuro! Lembre do que seus pais falaram: siga a luz azul da Delegacia de Polícia!',
-          this.save.profile.audioEnabled
-        );
+        this.bannerCustomText = 'Olhe a luz azul girando da PO-LÍ-CI-A!';
+        voicePlayer.playClip('prologue_beacon', {
+          audioEnabled: this.save.profile.audioEnabled,
+          allowBrowserFallback: this.save.profile.browserVoiceFallback,
+        });
+        this.emit();
+      }
+    } else if (this.prologueStage === 'beacon_pan') {
+      if (this.prologueTimer >= 2.8) {
+        this.prologueStage = 'go_exit';
+        this.prologueTimer = 0;
+        this.bannerCustomText = 'Agora siga até o portão azul da PO-LÍ-CI-A!';
         this.emit();
       }
     }
@@ -679,14 +782,17 @@ export class GameEngine {
   private checkPrologueHideTrigger(): void {
     const spot = this.level.interactables.find((i) => i.kind === 'hideSpot');
     if (!spot || !this.crouching) return;
-    if (distance2D(this.playerPos, spot) < 1.95) {
-      this.prologueStage = 'transition';
-      this.prologueTransitionTimer = 0;
+    if (distance2D(this.playerPos, spot) < 1.85) {
+      this.prologueStage = 'parents_leaving';
+      this.prologueTimer = 0;
       this.sceneManager.setTargetNight(true);
       soundFX.playNightTransition();
       this.bannerWordKey = 'medo';
-      this.bannerCustomText = 'Achou!... Ei, já ficou de noite!';
-      speakPtBR('Achou! Ué... cadê todo mundo? Já escureceu!', this.save.profile.audioEnabled);
+      this.bannerCustomText = 'Cadê a mamãe e o papai?! Já está anoitecendo...';
+      voicePlayer.playClip('prologue_hide', {
+        audioEnabled: this.save.profile.audioEnabled,
+        allowBrowserFallback: this.save.profile.browserVoiceFallback,
+      });
       this.emit();
     }
   }
@@ -708,23 +814,26 @@ export class GameEngine {
       color,
       label,
       age: 0,
-      duration: source === 'stone' ? 0.95 : 0.65,
+      duration: source === 'stone' ? 1.15 : 0.68,
       source,
     };
     this.soundWaves.push(wave);
 
-    // Notifica inimigos que ouvirem o som
+    // Notifica inimigos dentro do raio usando A* para contornar carros e muros!
     if (source === 'stone' || (source === 'player' && maxRadius >= 5.0)) {
       for (const e of this.enemies) {
         const d = distance2D({ x: e.x, z: e.z }, { x, z });
         if (d <= Math.max(e.def.hearingRadius, maxRadius)) {
           if (e.state !== 'chase') {
-            if (e.state === 'patrol') {
-              soundFX.playAlertQuestion();
-            }
+            soundFX.playAlertQuestion();
+            const safeTarget = this.navGrid
+              ? findNearestWalkable(this.navGrid, { x, z })
+              : { x, z };
             e.state = 'investigate';
-            e.investigateTarget = { x, z };
+            e.investigateTarget = safeTarget;
+            e.path = this.navGrid ? findPathAStar(this.navGrid, e, safeTarget) : [safeTarget];
             e.waitTimer = 0;
+            e.stuckTimer = 0;
             e.alertProgress = Math.max(e.alertProgress, 0.35);
           }
         }
@@ -755,54 +864,105 @@ export class GameEngine {
       }
 
       if (seesPlayer) {
-        e.alertProgress = Math.min(1, e.alertProgress + dt * 2.1);
+        // Detecção honesta: na lanterna sem obstáculo à frente, vê mesmo abaixado!
+        const rate = this.crouching ? 2.3 : 3.0;
+        e.alertProgress = Math.min(1, e.alertProgress + dt * rate);
         e.facingAngle = lerpAngle(
           e.facingAngle,
           Math.atan2(this.playerPos.x - e.x, this.playerPos.z - e.z),
-          dt * 7
+          dt * 8
         );
         if (e.alertProgress >= 1) {
           e.state = 'chase';
           this.triggerCaught();
           return;
         } else if (e.state === 'patrol') {
+          const safeTarget = this.navGrid
+            ? findNearestWalkable(this.navGrid, this.playerPos)
+            : { ...this.playerPos };
           e.state = 'investigate';
-          e.investigateTarget = { ...this.playerPos };
+          e.investigateTarget = safeTarget;
+          e.path = this.navGrid ? findPathAStar(this.navGrid, e, safeTarget) : [safeTarget];
           soundFX.playAlertQuestion();
         }
       } else {
-        e.alertProgress = Math.max(0, e.alertProgress - dt * 0.7);
+        e.alertProgress = Math.max(0, e.alertProgress - dt * 0.65);
       }
 
-      // Movimentação IA
+      // Movimentação IA via A* + detecção anti-travamento
       if (e.state === 'investigate' && e.investigateTarget) {
-        const dist = distance2D(e, e.investigateTarget);
-        if (dist > 0.7) {
-          this.moveEnemyToward(e, e.investigateTarget, e.def.investigateSpeed, dt);
+        const distToGoal = distance2D(e, e.investigateTarget);
+        if (distToGoal > 0.85 && e.path.length > 0) {
+          this.followPath(e, e.def.investigateSpeed, dt, e.investigateTarget);
         } else {
           e.waitTimer += dt;
-          e.scanOffset += dt * 2.4;
-          e.facingAngle += Math.sin(e.scanOffset) * dt * 1.6;
-          if (e.waitTimer >= 3.4) {
-            e.state = 'patrol';
-            e.investigateTarget = null;
-            e.waitTimer = 0;
+          e.scanOffset += dt * 2.6;
+          e.facingAngle += Math.sin(e.scanOffset) * dt * 1.8;
+          if (e.waitTimer >= 3.6) {
+            this.returnToPatrol(e);
           }
         }
       } else if (e.state === 'patrol' && e.def.waypoints.length > 0) {
         const target = e.def.waypoints[e.waypointIndex];
-        const dist = distance2D(e, target);
-        if (dist < 0.45) {
+        const distToWp = distance2D(e, target);
+        if (distToWp < 0.65) {
           e.waitTimer += dt;
-          if (e.waitTimer >= 0.85) {
+          e.scanOffset += dt * 1.8;
+          e.facingAngle += Math.sin(e.scanOffset) * dt * 0.7;
+          if (e.waitTimer >= 0.65) {
             e.waitTimer = 0;
             e.waypointIndex = (e.waypointIndex + 1) % e.def.waypoints.length;
+            const nextWp = e.def.waypoints[e.waypointIndex];
+            e.path = this.navGrid ? findPathAStar(this.navGrid, e, nextWp) : [nextWp];
           }
         } else {
-          this.moveEnemyToward(e, target, e.def.patrolSpeed, dt);
+          if (e.path.length === 0) {
+            e.path = this.navGrid ? findPathAStar(this.navGrid, e, target) : [target];
+          }
+          this.followPath(e, e.def.patrolSpeed, dt, target);
         }
       }
     }
+  }
+
+  private returnToPatrol(e: EnemyRuntime): void {
+    e.state = 'patrol';
+    e.investigateTarget = null;
+    e.waitTimer = 0;
+    e.stuckTimer = 0;
+    const wp = e.def.waypoints[e.waypointIndex] ?? { x: e.x, z: e.z };
+    e.path = this.navGrid ? findPathAStar(this.navGrid, e, wp) : [wp];
+  }
+
+  private followPath(e: EnemyRuntime, speed: number, dt: number, finalGoal: Vec2): void {
+    const node = e.path[0] ?? finalGoal;
+    const dist = distance2D(e, node);
+    if (dist < 0.45 && e.path.length > 0) {
+      e.path.shift();
+      return;
+    }
+    this.moveEnemyToward(e, node, speed, dt);
+
+    // Anti-travamento: se quase não saiu do lugar em 1.0s, recalcula A* ou desiste
+    const moved = distance2D(e, e.lastPos);
+    if (moved < 0.08 * dt * 60 * 0.25) {
+      e.stuckTimer += dt;
+      if (e.stuckTimer > 0.95) {
+        e.stuckTimer = 0;
+        if (this.navGrid) {
+          const newGoal = findNearestWalkable(this.navGrid, finalGoal);
+          e.path = findPathAStar(this.navGrid, e, newGoal);
+        }
+        if (e.state === 'investigate' && distance2D(e, finalGoal) < 2.2) {
+          e.path = [];
+        } else if (e.state === 'patrol' && e.path.length === 0) {
+          e.waypointIndex = (e.waypointIndex + 1) % e.def.waypoints.length;
+        }
+      }
+    } else {
+      e.stuckTimer = Math.max(0, e.stuckTimer - dt);
+    }
+    e.lastPos = { x: e.x, z: e.z };
   }
 
   private moveEnemyToward(e: EnemyRuntime, target: Vec2, speed: number, dt: number): void {
@@ -816,14 +976,14 @@ export class GameEngine {
     };
     const resolved = resolveCircleRectCollisions(
       next,
-      0.5,
+      0.48,
       this.level.obstacles,
       this.level.bounds,
       false
     );
     e.x = resolved.x;
     e.z = resolved.z;
-    e.facingAngle = lerpAngle(e.facingAngle, Math.atan2(dx, dz), dt * 6);
+    e.facingAngle = lerpAngle(e.facingAngle, Math.atan2(dx, dz), dt * 7);
     e.walkCycle += dt * (speed * 3.8);
   }
 
@@ -832,10 +992,10 @@ export class GameEngine {
     this.caughtCount += 1;
     this.sceneManager.triggerShake(0.45);
     soundFX.playCaughtSpook();
-    speakPtBR(
-      'Opa! A lanterna te achou! Vamos tentar de novo com calma!',
-      this.save.profile.audioEnabled
-    );
+    voicePlayer.playClip('phase01_caught', {
+      audioEnabled: this.save.profile.audioEnabled,
+      allowBrowserFallback: this.save.profile.browserVoiceFallback,
+    });
     this.emit();
   }
 
@@ -852,10 +1012,10 @@ export class GameEngine {
       }
       this.persistSave();
     }
-    speakPtBR(
-      'Muito bem! Você despistou os ladrões e desbloqueou uma página do Diário de Coragem!',
-      this.save.profile.audioEnabled
-    );
+    voicePlayer.playClip('phase01_victory', {
+      audioEnabled: this.save.profile.audioEnabled,
+      allowBrowserFallback: this.save.profile.browserVoiceFallback,
+    });
     this.emit();
   }
 
@@ -883,7 +1043,7 @@ export class GameEngine {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.save));
     } catch {
-      // Ignorar caso storage esteja bloqueado.
+      // ignorar
     }
   }
 }

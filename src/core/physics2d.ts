@@ -44,9 +44,7 @@ export function resolveCircleRectCollisions(
   let z = pos.z;
 
   for (const obs of obstacles) {
-    // Permite pular por cima de obstáculos marcados como jumpable quando estiver no ar.
     if (isJumping && obs.jumpable) continue;
-    // Portões fechados também colidem; arbustos pequenos de decoração podem não colidir se não forem sólidos.
     const hw = obs.w * 0.5;
     const hd = obs.d * 0.5;
     const closestX = Math.max(obs.x - hw, Math.min(x, obs.x + hw));
@@ -62,7 +60,6 @@ export function resolveCircleRectCollisions(
         x += (dx / dist) * push;
         z += (dz / dist) * push;
       } else {
-        // Centro dentro do retângulo: empurra pela menor penetração.
         const penLeft = Math.abs(x - (obs.x - hw));
         const penRight = Math.abs(obs.x + hw - x);
         const penTop = Math.abs(z - (obs.z - hd));
@@ -124,7 +121,12 @@ export function segmentIntersectsRect(a: Vec2, b: Vec2, rect: Rect2D): boolean {
 
 /**
  * Verifica se há linha de visão desobstruída entre dois pontos.
- * Obstáculos `lowCover: true` só bloqueiam visão se o alvo estiver abaixado.
+ *
+ * IMPORTANTE:
+ * - Retângulos de visão são encolhidos em 0.10 de cada lado para evitar falsos
+ *   bloqueios quando a criança está encostada *na frente* do obstáculo.
+ * - Abaixar só esconde quando há de fato um obstáculo (`lowCover: true` ou alto)
+ *   ENTRE o inimigo e a criança. A campo aberto na lanterna, mesmo abaixada, é vista!
  */
 export function hasLineOfSight(
   from: Vec2,
@@ -135,7 +137,14 @@ export function hasLineOfSight(
   for (const obs of obstacles) {
     if (!obs.blocksVision) continue;
     if (obs.lowCover && !targetCrouching) continue;
-    if (segmentIntersectsRect(from, to, obs)) {
+
+    const shrunk: Rect2D = {
+      x: obs.x,
+      z: obs.z,
+      w: Math.max(0.2, obs.w - 0.2),
+      d: Math.max(0.2, obs.d - 0.2),
+    };
+    if (segmentIntersectsRect(from, to, shrunk)) {
       return false;
     }
   }
@@ -164,7 +173,7 @@ export function isPointInVisionCone(
 }
 
 /**
- * Indica se a criança está próxima o bastante de um obstáculo de cobertura baixa.
+ * Indica se a criança está próxima de algum obstáculo de cobertura baixa.
  */
 export function isNearLowCover(pos: Vec2, obstacles: ObstacleDef[], margin = 1.25): boolean {
   for (const obs of obstacles) {
@@ -176,4 +185,266 @@ export function isNearLowCover(pos: Vec2, obstacles: ObstacleDef[], margin = 1.2
     }
   }
   return false;
+}
+
+/**
+ * Verifica se a criança está REALMENTE protegida da visão de algum inimigo
+ * (abaixada + há cobertura entre ela e o inimigo mais próximo ou dentro do alcance).
+ */
+export function isActuallyShieldedFromEnemies(
+  pos: Vec2,
+  crouching: boolean,
+  enemies: Array<{ x: number; z: number }>,
+  obstacles: ObstacleDef[]
+): boolean {
+  if (!crouching) return false;
+  if (!isNearLowCover(pos, obstacles, 1.3)) return false;
+  if (enemies.length === 0) return true;
+  // Considera protegida se pelo menos o inimigo mais próximo estiver com a linha de visão bloqueada
+  let nearest = enemies[0];
+  let bestD = distance2D(pos, nearest);
+  for (let i = 1; i < enemies.length; i++) {
+    const d = distance2D(pos, enemies[i]);
+    if (d < bestD) {
+      bestD = d;
+      nearest = enemies[i];
+    }
+  }
+  return !hasLineOfSight(nearest, pos, obstacles, true);
+}
+
+// ============================================================================
+// Grade 2D & Pathfinding A* (ladrões contornam carros, bancas, muros e árvores)
+// ============================================================================
+
+export interface NavGrid {
+  minX: number;
+  minZ: number;
+  cols: number;
+  rows: number;
+  cellSize: number;
+  blocked: Uint8Array;
+}
+
+export function buildNavGrid(
+  bounds: LevelBounds,
+  obstacles: ObstacleDef[],
+  cellSize = 1.0,
+  padding = 0.52
+): NavGrid {
+  const cols = Math.max(1, Math.ceil((bounds.maxX - bounds.minX) / cellSize));
+  const rows = Math.max(1, Math.ceil((bounds.maxZ - bounds.minZ) / cellSize));
+  const blocked = new Uint8Array(cols * rows);
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const wx = bounds.minX + (c + 0.5) * cellSize;
+      const wz = bounds.minZ + (r + 0.5) * cellSize;
+      for (const obs of obstacles) {
+        const hw = obs.w * 0.5 + padding;
+        const hd = obs.d * 0.5 + padding;
+        if (Math.abs(wx - obs.x) <= hw && Math.abs(wz - obs.z) <= hd) {
+          blocked[r * cols + c] = 1;
+          break;
+        }
+      }
+    }
+  }
+
+  return { minX: bounds.minX, minZ: bounds.minZ, cols, rows, cellSize, blocked };
+}
+
+function worldToCell(grid: NavGrid, pos: Vec2): { c: number; r: number } {
+  const c = Math.max(0, Math.min(grid.cols - 1, Math.floor((pos.x - grid.minX) / grid.cellSize)));
+  const r = Math.max(0, Math.min(grid.rows - 1, Math.floor((pos.z - grid.minZ) / grid.cellSize)));
+  return { c, r };
+}
+
+function cellToWorld(grid: NavGrid, c: number, r: number): Vec2 {
+  return {
+    x: grid.minX + (c + 0.5) * grid.cellSize,
+    z: grid.minZ + (r + 0.5) * grid.cellSize,
+  };
+}
+
+function isCellBlocked(grid: NavGrid, c: number, r: number): boolean {
+  if (c < 0 || r < 0 || c >= grid.cols || r >= grid.rows) return true;
+  return grid.blocked[r * grid.cols + c] === 1;
+}
+
+/**
+ * Encontra a célula caminhável mais próxima de um ponto (busca em anéis até raio 6).
+ */
+export function findNearestWalkable(grid: NavGrid, pos: Vec2): Vec2 {
+  const start = worldToCell(grid, pos);
+  if (!isCellBlocked(grid, start.c, start.r)) {
+    return pos;
+  }
+
+  let bestC = -1;
+  let bestR = -1;
+  let bestDistSq = Infinity;
+  for (let rad = 1; rad <= 6; rad++) {
+    for (let dr = -rad; dr <= rad; dr++) {
+      for (let dc = -rad; dc <= rad; dc++) {
+        if (Math.abs(dr) !== rad && Math.abs(dc) !== rad) continue;
+        const nc = start.c + dc;
+        const nr = start.r + dr;
+        if (!isCellBlocked(grid, nc, nr)) {
+          const dSq = dc * dc + dr * dr;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestC = nc;
+            bestR = nr;
+          }
+        }
+      }
+    }
+    if (bestC !== -1) return cellToWorld(grid, bestC, bestR);
+  }
+  return pos;
+}
+
+function lineClearOnGrid(grid: NavGrid, a: Vec2, b: Vec2): boolean {
+  const dist = distance2D(a, b);
+  const steps = Math.max(2, Math.ceil(dist / (grid.cellSize * 0.45)));
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const p = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+    const cell = worldToCell(grid, p);
+    if (isCellBlocked(grid, cell.c, cell.r)) return false;
+  }
+  return true;
+}
+
+const ASTAR_DIRS: Array<[number, number, number]> = [
+  [1, 0, 1],
+  [-1, 0, 1],
+  [0, 1, 1],
+  [0, -1, 1],
+  [1, 1, Math.SQRT2],
+  [1, -1, Math.SQRT2],
+  [-1, 1, Math.SQRT2],
+  [-1, -1, Math.SQRT2],
+];
+
+/**
+ * A* clássico em grade 8-direções (sem cortar quinas bloqueadas) + simplificação de linha reta.
+ */
+export function findPathAStar(grid: NavGrid, startPos: Vec2, goalPos: Vec2): Vec2[] {
+  const safeStart = findNearestWalkable(grid, startPos);
+  const safeGoal = findNearestWalkable(grid, goalPos);
+
+  if (lineClearOnGrid(grid, startPos, safeGoal)) {
+    return [safeGoal];
+  }
+
+  const start = worldToCell(grid, safeStart);
+  const goal = worldToCell(grid, safeGoal);
+  const total = grid.cols * grid.rows;
+
+  const startIdx = start.r * grid.cols + start.c;
+  const goalIdx = goal.r * grid.cols + goal.c;
+  if (startIdx === goalIdx) return [safeGoal];
+
+  const gScore = new Float32Array(total);
+  const fScore = new Float32Array(total);
+  const cameFrom = new Int32Array(total);
+  const state = new Uint8Array(total); // 0 = unseen, 1 = open, 2 = closed
+  gScore.fill(Infinity);
+  fScore.fill(Infinity);
+  cameFrom.fill(-1);
+
+  const open: number[] = [startIdx];
+  gScore[startIdx] = 0;
+  fScore[startIdx] = Math.hypot(goal.c - start.c, goal.r - start.r);
+  state[startIdx] = 1;
+
+  let iterations = 0;
+  let closestIdx = startIdx;
+  let closestH = fScore[startIdx];
+
+  while (open.length > 0 && iterations < 1200) {
+    iterations++;
+    // Extrai o menor fScore
+    let bestPos = 0;
+    for (let i = 1; i < open.length; i++) {
+      if (fScore[open[i]] < fScore[open[bestPos]]) bestPos = i;
+    }
+    const current = open[bestPos];
+    open.splice(bestPos, 1);
+
+    if (current === goalIdx) {
+      closestIdx = goalIdx;
+      break;
+    }
+    state[current] = 2;
+
+    const cc = current % grid.cols;
+    const cr = Math.floor(current / grid.cols);
+
+    for (const [dc, dr, cost] of ASTAR_DIRS) {
+      const nc = cc + dc;
+      const nr = cr + dr;
+      if (isCellBlocked(grid, nc, nr)) continue;
+      // Evita cortar quinas em diagonais
+      if (dc !== 0 && dr !== 0) {
+        if (isCellBlocked(grid, cc + dc, cr) || isCellBlocked(grid, cc, cr + dr)) {
+          continue;
+        }
+      }
+      const nIdx = nr * grid.cols + nc;
+      if (state[nIdx] === 2) continue;
+
+      const tentativeG = gScore[current] + cost;
+      if (tentativeG < gScore[nIdx]) {
+        cameFrom[nIdx] = current;
+        gScore[nIdx] = tentativeG;
+        const h = Math.hypot(goal.c - nc, goal.r - nr);
+        fScore[nIdx] = tentativeG + h;
+        if (h < closestH) {
+          closestH = h;
+          closestIdx = nIdx;
+        }
+        if (state[nIdx] !== 1) {
+          open.push(nIdx);
+          state[nIdx] = 1;
+        }
+      }
+    }
+  }
+
+  // Reconstrói caminho do nó alcançado mais próximo até o início
+  const raw: Vec2[] = [];
+  let cur = closestIdx;
+  while (cur !== -1 && cur !== startIdx) {
+    const c = cur % grid.cols;
+    const r = Math.floor(cur / grid.cols);
+    raw.push(cellToWorld(grid, c, r));
+    cur = cameFrom[cur];
+  }
+  raw.reverse();
+  if (raw.length === 0) return [safeGoal];
+  if (closestIdx === goalIdx) {
+    raw[raw.length - 1] = safeGoal;
+  }
+
+  // Simplificação gulosa (remove nós intermediários quando há linha reta livre)
+  const smooth: Vec2[] = [];
+  let anchor: Vec2 = startPos;
+  let i = 0;
+  while (i < raw.length) {
+    let furthest = i;
+    for (let j = raw.length - 1; j > i; j--) {
+      if (lineClearOnGrid(grid, anchor, raw[j])) {
+        furthest = j;
+        break;
+      }
+    }
+    smooth.push(raw[furthest]);
+    anchor = raw[furthest];
+    i = furthest + 1;
+  }
+
+  return smooth;
 }

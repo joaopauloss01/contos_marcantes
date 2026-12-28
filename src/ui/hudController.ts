@@ -32,6 +32,8 @@ export class HudController {
   private hudHandWord = document.getElementById('hud-hand-word') as HTMLElement;
   private audioBtn = document.getElementById('btn-toggle-audio') as HTMLButtonElement;
   private caughtTip = document.getElementById('caught-tip') as HTMLElement;
+  private dangerVignette = document.getElementById('danger-vignette') as HTMLElement;
+  private browserVoiceChk = document.getElementById('chk-browser-voice') as HTMLInputElement;
 
   private diaryStamp = document.getElementById('diary-stamp') as HTMLElement;
   private diaryContent = document.getElementById('diary-content') as HTMLElement;
@@ -76,6 +78,11 @@ export class HudController {
         const level = btn.dataset.level as ReadingLevel;
         this.engine.updateProfile({ readingLevel: level });
       });
+    });
+
+    // Fallback opcional de voz do navegador
+    this.browserVoiceChk.addEventListener('change', () => {
+      this.engine.updateProfile({ browserVoiceFallback: this.browserVoiceChk.checked });
     });
 
     // Botões principais da tela inicial
@@ -178,6 +185,14 @@ export class HudController {
     });
     if (document.activeElement !== this.playerNameInput && this.playerNameInput.value !== profile.playerName) {
       this.playerNameInput.value = profile.playerName;
+    }
+    this.browserVoiceChk.checked = profile.browserVoiceFallback;
+
+    // Borda vermelha suave pulsando quando a lanterna toca na criança
+    if (snap.screen === 'playing' && snap.maxAlertLevel > 0.25) {
+      this.dangerVignette.style.opacity = String(Math.min(0.92, (snap.maxAlertLevel - 0.2) * 1.15));
+    } else {
+      this.dangerVignette.style.opacity = '0';
     }
 
     // Controle de visibilidade das telas
