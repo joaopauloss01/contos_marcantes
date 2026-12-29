@@ -5,17 +5,19 @@
  */
 
 import { PHASE_03_04_VOICES } from './content/phase03_04_voices';
+import { PHASE_05_11_VOICES } from './content/phase05_11_voices';
 
 export interface VoiceClip {
   id: string;
   filename: string;
-  speaker: 'Narrador' | 'Léo/Lia' | 'Pais' | 'Palavra';
+  speaker: 'Narrador' | 'Léo/Lia' | 'Pais' | 'Policial Helena' | 'Palavra';
   tone: string;
   text: string;
 }
 
 export const VOICE_CLIPS: Record<string, VoiceClip> = {
   ...PHASE_03_04_VOICES,
+  ...PHASE_05_11_VOICES,
   // === PRÓLOGO ===
   prologue_intro: {
     id: 'prologue_intro',

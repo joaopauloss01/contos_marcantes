@@ -93,6 +93,10 @@ export const PHASE_04_WOLF: LevelDef = {
       labelWordKey: 'sino',
       promptWordKey: 'bater',
       promptText: 'A bicicleta tem um SI-NO! Aperte BA-TER e saia de perto!',
+      hit: {
+        sound: 'bell', label: 'TRIIM!', color: '#fbbf24', radius: 26, attracts: true, propSeconds: 2,
+        wordKey: 'sino', text: 'TRIIM! O LO-BO vem aí! Vá para as pedras do riacho!',
+      },
     },
     {
       id: 'prompt-whistle',
@@ -152,10 +156,17 @@ export const PHASE_04_WOLF: LevelDef = {
       alertRate: 0.6,
       investigateWait: 6.0,
       chaseSeconds: 2.6,
+      chaseSound: 'howl',
+      restWordKey: 'lobo',
+      restText: 'Ufa! O LO-BO cansou e perdeu você de vista!',
       contactRadius: 1.0,
     },
   ],
   activeSkills: ['crouch', 'run', 'jump', 'whistle', 'hit'],
+  whistle: {
+    sound: 'whistle', label: 'FIU-FIU!', color: '#a3e635', radius: 22, attracts: true,
+    wordKey: 'assobiar', text: 'FIU-FIU! O LO-BO ouviu! Saia daí e dê a volta!',
+  },
   wordKeys: ['lobo', 'mato', 'correr', 'ponte'],
   introSpeech: 'Auuu! É o Lobo Mau, bem em frente à ponte! Preciso pensar no caminho mais esperto!',
   introBannerWordKey: 'lobo',

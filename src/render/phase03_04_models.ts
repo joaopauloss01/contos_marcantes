@@ -4,10 +4,10 @@ import { createDogRig, createThiefRig, makeBadgeSpriteTexture, type EnemyAlertVi
 
 /** Modelos das Fases 3 e 4: van, vultos, Lobo, riacho, ponte, bicicleta e muro com eco. */
 
-const std = (color: string, roughness = 0.85, metalness = 0): THREE.MeshStandardMaterial =>
+export const std = (color: string, roughness = 0.85, metalness = 0): THREE.MeshStandardMaterial =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
-function mesh(
+export function mesh(
   geo: THREE.BufferGeometry,
   mat: THREE.Material,
   x: number,
@@ -41,14 +41,14 @@ export function createEnemyRig(def: EnemyDef): EnemyRig {
 }
 
 /** Partes comuns: luz, cone de visão no chão e balão de alerta. */
-function createSenses(
+export function createSenses(
   root: THREE.Group,
   def: EnemyDef,
   opts: { color: string; coneOpacity: number; intensity: number; lightY: number; lightZ: number; alertY: number }
 ): Required<Pick<EnemyRig, 'coneMesh' | 'alertSprite' | 'setSearching'>> & {
   setAlert: (state: EnemyAlertVisual) => void;
 } {
-  const spotlight = new THREE.SpotLight(opts.color, opts.intensity, def.visionRange + 3, def.visionHalfAngleRad + 0.08, 0.55, 1.15);
+  const spotlight = new THREE.SpotLight(opts.color, opts.intensity, def.visionRange + 3, Math.min(1.2, def.visionHalfAngleRad + 0.08), 0.55, 1.15);
   spotlight.position.set(0, opts.lightY, opts.lightZ);
   const spotTarget = new THREE.Object3D();
   spotTarget.position.set(0, 0, def.visionRange);
@@ -258,7 +258,7 @@ export interface PhaseProp {
   animate: (time: number, active: boolean) => void;
 }
 
-function highlightRing(color: string, inner: number, outer: number): THREE.Mesh {
+export function highlightRing(color: string, inner: number, outer: number): THREE.Mesh {
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(inner, outer, 36),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })

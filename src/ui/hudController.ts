@@ -10,6 +10,7 @@ import type {
   SkillId,
 } from '../core/types';
 import type { GameEngine } from '../game/gameEngine';
+import { Epilogue } from './epilogue';
 
 /** Ex.: "Fase 3: Os Sequestradores" */
 const phaseLabel = (level: LevelDef): string =>
@@ -63,7 +64,11 @@ export class HudController {
   private lastRenderedBannerKey = '';
   private lastReadingLevel: ReadingLevel = 'syllables';
 
+  private readonly epilogue: Epilogue;
+  private epilogueBtn: HTMLButtonElement | null = null;
+
   constructor(private readonly engine: GameEngine) {
+    this.epilogue = new Epilogue(engine, () => this.engine.goToTitle());
     this.bindEvents();
     this.bindJoystick();
     this.engine.subscribe((snap, save) => this.render(snap, save));
@@ -92,6 +97,27 @@ export class HudController {
         tabs.appendChild(tab);
       }
     }
+    if (row) {
+      this.epilogueBtn = document.createElement('button');
+      this.epilogueBtn.type = 'button';
+      this.epilogueBtn.id = 'btn-epilogue';
+      this.epilogueBtn.className = 'btn-secondary hidden';
+      this.epilogueBtn.textContent = '🏠 Final: A Delegacia';
+      this.epilogueBtn.addEventListener('click', () => this.openEpilogue());
+      row.appendChild(this.epilogueBtn);
+    }
+  }
+
+  /** Última fase concluída: a história pode continuar na Delegacia. */
+  private isStoryComplete(save: SaveState | null): boolean {
+    return save?.completedPhases.includes(PHASES[PHASES.length - 1].number) ?? false;
+  }
+
+  private openEpilogue(): void {
+    if (!this.lastSave) return;
+    this.diaryOpenManual = false;
+    this.modalDiary.classList.add('hidden');
+    this.epilogue.open(this.lastSave);
   }
 
   private diaryLevel(): LevelDef {
@@ -215,6 +241,7 @@ export class HudController {
     this.diaryNextBtn.addEventListener('click', () => {
       const next = getNextPhase(this.diaryLevel());
       if (next) this.playPhase(next);
+      else this.openEpilogue();
     });
     document.getElementById('btn-diary-replay')?.addEventListener('click', () => this.playPhase(this.diaryLevel()));
     document.getElementById('btn-diary-menu')?.addEventListener('click', () => {
@@ -313,6 +340,7 @@ export class HudController {
       this.dangerVignette.style.opacity = '0';
     }
 
+    this.epilogueBtn?.classList.toggle('hidden', !this.isStoryComplete(save));
     this.titleScreen.classList.toggle('hidden', snap.screen !== 'title');
     this.hud.classList.toggle('hidden', snap.screen !== 'playing');
     this.modalCaught.classList.toggle('hidden', snap.screen !== 'caught');
@@ -375,6 +403,9 @@ export class HudController {
       if (lbl) lbl.innerHTML = renderSyllableBadgeHTML(meta.wordKey, profile.readingLevel);
     });
 
+    const mimicEmoji = document.querySelector('#btn-skill-mimic .skill-emoji');
+    if (mimicEmoji) mimicEmoji.textContent = snap.level.mimicEmoji ?? '🚨';
+
     document.getElementById('btn-skill-crouch')?.classList.toggle('active', snap.crouching);
     document.getElementById('btn-skill-sneak')?.classList.toggle('active', snap.sneaking);
     document.getElementById('btn-skill-run')?.classList.toggle('active', snap.running || snap.virtualRunActive);
@@ -390,6 +421,9 @@ export class HudController {
     } else if (snap.heldItem === 'stick') {
       this.hudHandIcon.textContent = '🪵';
       this.hudHandWord.innerHTML = renderSyllableBadgeHTML('graveto', profile.readingLevel);
+    } else if (snap.heldItem === 'can') {
+      this.hudHandIcon.textContent = '🥫';
+      this.hudHandWord.innerHTML = renderSyllableBadgeHTML('lata', profile.readingLevel);
     } else if (snap.heldItem === 'stone') {
       this.hudHandIcon.textContent = '🪨';
       this.hudHandWord.innerHTML = renderSyllableBadgeHTML('pedra', profile.readingLevel);
@@ -414,6 +448,11 @@ export class HudController {
     document.querySelectorAll<HTMLButtonElement>('[data-diary-page]').forEach((tab) => {
       const p = Number(tab.dataset.diaryPage);
       tab.classList.toggle('active', p === page.number);
+      if (p === page.number && tab.parentElement) {
+        // No próximo quadro, porque o Diário ainda pode estar escondido agora
+        const strip = tab.parentElement;
+        requestAnimationFrame(() => (strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - 40));
+      }
       tab.classList.toggle('unlocked', save.unlockedDiaryPhases.includes(p));
     });
 
@@ -423,9 +462,9 @@ export class HudController {
 
     // Botão Próxima Fase
     const next = getNextPhase(page);
-    this.diaryNextBtn.classList.toggle('hidden', !next || !unlocked);
-    this.diaryNextBtn.textContent = next ? `▶ ${phaseLabel(next)}` : '';
-    this.diaryTeaser.textContent = next ? '' : 'Novas fases em breve!';
+    this.diaryNextBtn.classList.toggle('hidden', !unlocked);
+    this.diaryNextBtn.textContent = next ? `▶ ${phaseLabel(next)}` : '🏠 Entrar na Delegacia';
+    this.diaryTeaser.textContent = '';
 
     if (!unlocked) {
       this.diaryContent.innerHTML = `

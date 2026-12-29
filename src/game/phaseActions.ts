@@ -1,6 +1,6 @@
 import { distance2D } from '../core/physics2d';
-import type { InteractableDef, LevelDef, SkillId, Vec2 } from '../core/types';
-import { phaseSounds } from '../render/phaseSounds';
+import type { EnemyReach, InteractableDef, LevelDef, Rect2D, SkillEffect, SkillId, Vec2 } from '../core/types';
+import { phaseSounds, playPhaseSound } from '../render/phaseSounds';
 
 /** O que as habilidades precisam do motor do jogo. */
 export interface PhaseActionHost {
@@ -9,32 +9,41 @@ export interface PhaseActionHost {
   setBanner(wordKey: string, text: string): void;
   /** Onda sonora visível; com `attracts`, os inimigos no alcance vão investigar. */
   emitSound(at: Vec2, radius: number, color: string, label: string, attracts: boolean): void;
-  /** Põe para correr quem tem medo de sirene. Retorna quantos fugiram. */
-  scareEnemies(seconds: number): number;
+  /** Espanta ou deixa parados os inimigos alcançados. Retorna quantos foram. */
+  affectEnemies(mode: 'scare' | 'pause', reach: EnemyReach, from: Vec2): number;
   activateProp(id: string, seconds: number): void;
+  moveObstacle(id: string, to: Rect2D): void;
+  /** Todos os objetos de `exitNeeds` foram acionados. */
+  openExit(): void;
 }
 
 const COOLDOWN = 2.5;
 const PROMPT_RADIUS = 3.0;
 const ECHO_RADIUS = 2.4;
 const HIT_RADIUS = 3.4;
-const FLEE_SECONDS = 11;
+const STONE_HIT_RADIUS = 2.2;
 
-/** Habilidades ASSOBIAR, IMITAR e BATER, e as dicas de lugar das fases. */
+/** Habilidades ASSOBIAR, IMITAR e BATER, e as dicas de lugar das fases. O efeito de cada uma vem dos dados da fase. */
 export class PhaseActions {
   private cooldown = 0;
   private nearPromptId: string | null = null;
+  private readonly done = new Set<string>();
 
   constructor(private readonly host: PhaseActionHost) {}
 
   public reset(): void {
     this.cooldown = 0;
     this.nearPromptId = null;
+    this.done.clear();
+  }
+
+  public isDone(id: string): boolean {
+    return this.done.has(id);
   }
 
   public update(dt: number): void {
     this.cooldown = Math.max(0, this.cooldown - dt);
-    const near = this.findNear(PROMPT_RADIUS, (i) => i.promptText !== undefined);
+    const near = this.findNear(this.host.getPlayerPos(), PROMPT_RADIUS, (i) => i.promptText !== undefined);
     if (near && near.id !== this.nearPromptId) {
       this.host.setBanner(near.promptWordKey ?? near.labelWordKey, near.promptText ?? '');
     }
@@ -42,62 +51,74 @@ export class PhaseActions {
   }
 
   public use(skill: SkillId): void {
-    if (this.cooldown > 0 || !this.host.getLevel().activeSkills.includes(skill)) return;
-    if (skill === 'whistle') this.whistle();
-    else if (skill === 'mimic') this.mimic();
+    const level = this.host.getLevel();
+    if (this.cooldown > 0 || !level.activeSkills.includes(skill)) return;
+    if (skill === 'whistle' && level.whistle) this.apply(level.whistle, this.host.getPlayerPos());
+    else if (skill === 'mimic') this.mimic(level);
     else if (skill === 'hit') this.hit();
   }
 
-  private whistle(): void {
-    this.cooldown = COOLDOWN;
-    phaseSounds.playWhistle();
-    this.host.emitSound(this.host.getPlayerPos(), 22, '#a3e635', 'FIU-FIU!', true);
-    this.host.setBanner('assobiar', 'FIU-FIU! O LO-BO ouviu! Saia daí e dê a volta!');
+  /** Pedra que caiu em cima de um objeto (vela). Retorna true quando acionou. */
+  public stoneLanded(at: Vec2): boolean {
+    const target = this.findNear(at, STONE_HIT_RADIUS, (i) => i.stoneActivates === true);
+    if (!target?.hit) return false;
+    this.apply(target.hit, target, target);
+    return true;
   }
 
-  private mimic(): void {
-    if (this.host.getLevel().mimicSound !== 'siren') return;
-    this.cooldown = COOLDOWN;
-    const echo = this.findNear(ECHO_RADIUS, (i) => i.kind === 'echoSpot');
-    phaseSounds.playSiren(echo !== null);
-    if (!echo) {
-      this.host.emitSound(this.host.getPlayerPos(), 3.5, '#93c5fd', 'uii...', false);
-      this.host.setBanner('eco', 'Saiu baixinho... Procure o muro com E-CO, no círculo azul!');
+  private mimic(level: LevelDef): void {
+    if (!level.mimic) return;
+    const pos = this.host.getPlayerPos();
+    if (!level.mimicNeedsEcho) {
+      this.apply(level.mimic, pos);
       return;
     }
-    this.host.activateProp(echo.id, 2.5);
-    this.host.emitSound(this.host.getPlayerPos(), 26, '#38bdf8', 'UII-UII!', false);
-    this.host.scareEnemies(FLEE_SECONDS);
-    this.host.setBanner('correr', 'Eles acham que é a PO-LÍ-CI-A! COR-RA para o beco!');
+    const echo = this.findNear(pos, ECHO_RADIUS, (i) => i.kind === 'echoSpot');
+    if (echo) {
+      this.apply(level.mimic, pos);
+      this.host.activateProp(echo.id, 2.5);
+      return;
+    }
+    this.cooldown = COOLDOWN;
+    phaseSounds.playSiren(false);
+    this.host.emitSound(pos, 3.5, '#93c5fd', 'uii...', false);
+    this.host.setBanner('eco', 'Saiu baixinho... Procure o muro com E-CO, no círculo azul!');
   }
 
   private hit(): void {
-    const target = this.findNear(HIT_RADIUS, (i) => i.kind === 'alarmCar' || i.kind === 'bikeBell');
-    if (!target) {
-      this.host.setBanner('bater', 'Chegue perto de algo que faz barulho e aperte BA-TER!');
+    const target = this.findNear(this.host.getPlayerPos(), HIT_RADIUS, (i) => i.hit !== undefined);
+    if (!target?.hit) {
+      this.host.setBanner('bater', 'Chegue perto de um objeto com círculo e aperte BA-TER!');
       return;
     }
+    this.apply(target.hit, target, target);
+  }
+
+  private apply(effect: SkillEffect, from: Vec2, item?: InteractableDef): void {
     this.cooldown = COOLDOWN;
-    if (target.kind === 'alarmCar') {
-      phaseSounds.playCarAlarm();
-      this.host.activateProp(target.id, FLEE_SECONDS);
-      this.host.emitSound(target, 26, '#ef4444', 'BII-BII!', false);
-      this.host.scareEnemies(FLEE_SECONDS);
-      this.host.setBanner('alarme', 'O A-LAR-ME espantou a van! COR-RA para o beco!');
-    } else {
-      phaseSounds.playBell();
-      this.host.activateProp(target.id, 2.0);
-      this.host.emitSound(target, 26, '#fbbf24', 'TRIIM!', true);
-      this.host.setBanner('sino', 'TRIIM! O LO-BO vem aí! Vá para as pedras do riacho!');
+    playPhaseSound(effect.sound);
+    if (item) this.host.activateProp(item.id, effect.once ? Infinity : effect.propSeconds ?? 2);
+    this.host.emitSound(effect.soundAt ?? from, effect.radius, effect.color, effect.label, effect.attracts);
+
+    let reached = 0;
+    if (effect.scares) reached += this.host.affectEnemies('scare', effect.scares, from);
+    if (effect.pauses) reached += this.host.affectEnemies('pause', effect.pauses, from);
+    const missed = (effect.scares || effect.pauses) && reached === 0 && effect.missText;
+    this.host.setBanner(effect.wordKey, missed ? effect.missText! : effect.text);
+
+    if (effect.movesObstacle) this.host.moveObstacle(effect.movesObstacle.id, effect.movesObstacle);
+    if (item && effect.once) {
+      this.done.add(item.id);
+      const needs = this.host.getLevel().exitNeeds;
+      if (needs?.includes(item.id) && needs.every((id) => this.done.has(id))) this.host.openExit();
     }
   }
 
-  private findNear(radius: number, match: (i: InteractableDef) => boolean): InteractableDef | null {
-    const pos = this.host.getPlayerPos();
+  private findNear(pos: Vec2, radius: number, match: (i: InteractableDef) => boolean): InteractableDef | null {
     let best: InteractableDef | null = null;
     let bestDist = radius;
     for (const item of this.host.getLevel().interactables) {
-      if (!match(item)) continue;
+      if (this.done.has(item.id) || !match(item)) continue;
       const d = distance2D(pos, item);
       if (d <= bestDist) {
         best = item;
