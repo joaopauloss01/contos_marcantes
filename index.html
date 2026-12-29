@@ -2,7 +2,10 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>Contos Marcantes — O Caminho de Volta</title>
     <link
       rel="icon"
@@ -82,17 +85,23 @@
             <span>Voz temporária do navegador (desligada por padrão — aguardando áudios MP3)</span>
           </label>
 
-          <div class="title-actions">
+          <div class="title-actions-main">
             <button type="button" id="btn-start-prologue" class="btn-primary">
               <span>▶ Começar História</span>
-              <small>Prólogo + Fase 1</small>
-            </button>
-            <button type="button" id="btn-start-phase1" class="btn-secondary">
-              <span>🔦 Ir direto para Fase 1</span>
-              <small>Os Ladrões da Rua</small>
+              <small>Prólogo → Fase 1 → Fase 2</small>
             </button>
             <button type="button" id="btn-open-diary-title" class="btn-ghost">
               <span>📓 Diário de Coragem</span>
+            </button>
+          </div>
+          <div class="title-actions-phases">
+            <button type="button" id="btn-start-phase1" class="btn-secondary">
+              <span>🔦 Fase 1: Ladrões</span>
+              <small>Os Ladrões da Rua</small>
+            </button>
+            <button type="button" id="btn-start-phase2" class="btn-phase2">
+              <span>🐕 Fase 2: Cachorro Louco</span>
+              <small>Folhas, Poças e Osso</small>
             </button>
           </div>
         </div>
@@ -134,46 +143,49 @@
         <div class="cover-pill hidden" id="hud-cover-pill"></div>
 
         <div class="hud-bottom">
-          <!-- D-Pad de apoio para toque / mouse -->
-          <div class="dpad" aria-label="Controles de movimento">
-            <button type="button" class="dpad-btn dpad-up" data-dir="up" aria-label="Andar para cima">▲</button>
-            <button type="button" class="dpad-btn dpad-left" data-dir="left" aria-label="Andar para a esquerda">◀</button>
-            <button type="button" class="dpad-btn dpad-down" data-dir="down" aria-label="Andar para baixo">▼</button>
-            <button type="button" class="dpad-btn dpad-right" data-dir="right" aria-label="Andar para a direita">▶</button>
+          <!-- Joystick Analógico Virtual 360° (funciona perfeitamente no celular e com mouse!) -->
+          <div id="virtual-joystick" class="virtual-joystick" aria-label="Controle direcional para andar">
+            <span class="joy-arrow joy-up" aria-hidden="true">▲</span>
+            <span class="joy-arrow joy-down" aria-hidden="true">▼</span>
+            <span class="joy-arrow joy-left" aria-hidden="true">◀</span>
+            <span class="joy-arrow joy-right" aria-hidden="true">▶</span>
+            <div id="joystick-knob" class="joystick-knob"></div>
           </div>
 
-          <div class="skill-bar" id="hud-skill-bar">
-            <button type="button" class="skill-btn" id="btn-skill-crouch" data-skill="crouch">
-              <span class="skill-key">C</span>
-              <span class="skill-emoji" aria-hidden="true">🙈</span>
-              <span class="skill-label" id="lbl-crouch">A-BAI-XAR</span>
-            </button>
-            <button type="button" class="skill-btn" id="btn-skill-sneak" data-skill="sneak">
-              <span class="skill-key">Q</span>
-              <span class="skill-emoji" aria-hidden="true">🤫</span>
-              <span class="skill-label" id="lbl-sneak">SI-LÊN-CIO</span>
-            </button>
-            <button type="button" class="skill-btn" id="btn-skill-run" data-skill="run">
-              <span class="skill-key">Shift</span>
-              <span class="skill-emoji" aria-hidden="true">🏃</span>
-              <span class="skill-label" id="lbl-run">COR-RER</span>
-            </button>
-            <button type="button" class="skill-btn" id="btn-skill-jump" data-skill="jump">
-              <span class="skill-key">Espaço</span>
-              <span class="skill-emoji" aria-hidden="true">🦘</span>
-              <span class="skill-label" id="lbl-jump">PU-LAR</span>
-            </button>
-            <button type="button" class="skill-btn" id="btn-skill-throw" data-skill="throw">
-              <span class="skill-key">E</span>
-              <span class="skill-emoji" aria-hidden="true">🎯</span>
-              <span class="skill-label" id="lbl-throw">JO-GAR</span>
-            </button>
-          </div>
+          <div class="hud-right-controls">
+            <div class="skill-bar" id="hud-skill-bar">
+              <button type="button" class="skill-btn" id="btn-skill-crouch" data-skill="crouch">
+                <span class="skill-key">C</span>
+                <span class="skill-emoji" aria-hidden="true">🙈</span>
+                <span class="skill-label" id="lbl-crouch">A-BAI-XAR</span>
+              </button>
+              <button type="button" class="skill-btn" id="btn-skill-sneak" data-skill="sneak">
+                <span class="skill-key">Q</span>
+                <span class="skill-emoji" aria-hidden="true">🤫</span>
+                <span class="skill-label" id="lbl-sneak">SI-LÊN-CIO</span>
+              </button>
+              <button type="button" class="skill-btn" id="btn-skill-run" data-skill="run">
+                <span class="skill-key">Shift</span>
+                <span class="skill-emoji" aria-hidden="true">🏃</span>
+                <span class="skill-label" id="lbl-run">COR-RER</span>
+              </button>
+              <button type="button" class="skill-btn" id="btn-skill-jump" data-skill="jump">
+                <span class="skill-key">Espaço</span>
+                <span class="skill-emoji" aria-hidden="true">🦘</span>
+                <span class="skill-label" id="lbl-jump">PU-LAR</span>
+              </button>
+              <button type="button" class="skill-btn" id="btn-skill-throw" data-skill="throw">
+                <span class="skill-key">E</span>
+                <span class="skill-emoji" aria-hidden="true">🎯</span>
+                <span class="skill-label" id="lbl-throw">JO-GAR</span>
+              </button>
+            </div>
 
-          <div class="hand-slot" id="hud-hand-slot">
-            <span class="hand-caption">Mão</span>
-            <span class="hand-icon" id="hud-hand-icon">✋</span>
-            <span class="hand-word" id="hud-hand-word">Vazia</span>
+            <div class="hand-slot" id="hud-hand-slot">
+              <span class="hand-caption">Mão</span>
+              <span class="hand-icon" id="hud-hand-icon">✋</span>
+              <span class="hand-word" id="hud-hand-word">Vazia</span>
+            </div>
           </div>
         </div>
       </div>
@@ -181,9 +193,9 @@
       <!-- Modal de Susto Lúdico (sem violência) -->
       <div id="modal-caught" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="caught-title">
         <div class="modal-card caught-card">
-          <div class="caught-emoji" aria-hidden="true">🔦😮</div>
+          <div class="caught-emoji" id="caught-emoji" aria-hidden="true">🔦😮</div>
           <h2 id="caught-title">Opa! A lanterna te achou!</h2>
-          <p id="caught-tip">Tente se abaixar atrás de uma CAI-XA ou jogar uma PE-DRA para longe.</p>
+          <p id="caught-tip">Tente se abaixar atrás de um carro, muro ou arbusto.</p>
           <div class="modal-actions">
             <button type="button" id="btn-retry-caught" class="btn-primary">TEN-TAR DE NO-VO</button>
             <button type="button" id="btn-caught-menu" class="btn-ghost">Voltar ao menu</button>
@@ -191,7 +203,7 @@
         </div>
       </div>
 
-      <!-- Modal do Diário de Coragem -->
+      <!-- Modal do Diário de Coragem (Multi-página) -->
       <div id="modal-diary" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="diary-title">
         <div class="diary-book">
           <button type="button" id="btn-close-diary" class="diary-close" aria-label="Fechar diário">✕</button>
@@ -201,14 +213,20 @@
             <p class="diary-subtitle" id="diary-subtitle">Toque nas palavras para ouvir em voz alta!</p>
           </div>
 
+          <div class="diary-tabs" role="tablist" aria-label="Páginas do Diário">
+            <button type="button" class="diary-tab active" data-diary-page="1">1. Ladrões</button>
+            <button type="button" class="diary-tab" data-diary-page="2">2. Cachorro Louco</button>
+          </div>
+
           <div id="diary-content"></div>
 
           <div class="modal-actions diary-actions" id="diary-victory-actions">
-            <button type="button" id="btn-diary-replay" class="btn-secondary">↺ Jogar Fase 1 de novo</button>
-            <button type="button" id="btn-diary-menu" class="btn-primary">Voltar ao início</button>
+            <button type="button" id="btn-diary-next" class="btn-primary hidden">▶ Próxima Fase</button>
+            <button type="button" id="btn-diary-replay" class="btn-secondary">↺ Jogar de novo</button>
+            <button type="button" id="btn-diary-menu" class="btn-ghost">Voltar ao início</button>
           </div>
           <p class="next-phase-teaser" id="diary-next-teaser">
-            Próxima fase em breve: <strong>Fase 2 — O Cachorro Louco</strong> 🐕
+            Próxima fase em breve: <strong>Fase 3 — Os Sequestradores</strong> 🚐
           </p>
         </div>
       </div>

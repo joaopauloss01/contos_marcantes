@@ -18,7 +18,8 @@ export type SkillId =
   | 'mimic'
   | 'hit';
 
-export type LevelId = 'prologue' | 'phase01';
+export type LevelId = 'prologue' | 'phase01' | 'phase02';
+export type ThrowableKind = 'stone' | 'bone' | 'stick';
 
 export interface Vec2 {
   x: number;
@@ -47,7 +48,10 @@ export type ObstacleKind =
   | 'newsstand'
   | 'van'
   | 'brickWall'
-  | 'trashBin';
+  | 'trashBin'
+  | 'doghouse'
+  | 'lowFence'
+  | 'log';
 
 export interface ObstacleDef extends Rect2D {
   id: string;
@@ -56,9 +60,9 @@ export interface ObstacleDef extends Rect2D {
   color?: string;
   accentColor?: string;
   blocksVision: boolean;
-  /** Quando true, protege a criança da visão inimiga SE o obstáculo estiver ENTRE a lanterna e a criança abaixada. */
+  /** Quando true, protege a criança da visão inimiga SE o obstáculo estiver ENTRE o inimigo e a criança abaixada. */
   lowCover: boolean;
-  /** Quando true, a criança pode pular por cima se a altura permitir. */
+  /** Quando true, a criança pode pular por cima (ex.: cercas baixas, troncos). */
   jumpable?: boolean;
   /** Rótulo educativo opcional mostrado ao se aproximar. */
   labelWordKey?: string;
@@ -68,7 +72,7 @@ export interface ObstacleDef extends Rect2D {
   metalNoise?: boolean;
 }
 
-export type InteractableKind = 'stone' | 'sign' | 'hideSpot' | 'parent';
+export type InteractableKind = 'stone' | 'bone' | 'stick' | 'sign' | 'hideSpot' | 'parent';
 
 export interface InteractableDef {
   id: string;
@@ -81,6 +85,16 @@ export interface InteractableDef {
   parentVariant?: 'mom' | 'dad';
   noiseBoost?: boolean;
   collected?: boolean;
+}
+
+/** Armadilha sonora de chão (folhas secas estalam, poças espirram). */
+export interface GroundHazardDef {
+  id: string;
+  kind: 'leaves' | 'puddle';
+  x: number;
+  z: number;
+  radius: number;
+  noiseRadius: number;
 }
 
 export interface StreetLightDef {
@@ -97,7 +111,7 @@ export interface StreetLightDef {
 
 export interface EnemyDef {
   id: string;
-  kind: 'thief';
+  kind: 'thief' | 'dog';
   name: string;
   waypoints: Vec2[];
   patrolSpeed: number;
@@ -107,6 +121,9 @@ export interface EnemyDef {
   visionHalfAngleRad: number;
   hearingRadius: number;
   startIndex?: number;
+  scale?: number;
+  /** Segundos que o inimigo fica distraído com um osso/graveto arremessado. */
+  distractDuration?: number;
 }
 
 export type EnemyState = 'patrol' | 'investigate' | 'chase';
@@ -126,6 +143,10 @@ export interface EnemyRuntime {
   path: Vec2[];
   stuckTimer: number;
   lastPos: Vec2;
+  /** True quando está roendo/cheirando um osso ou graveto arremessado. */
+  distractedByTreat: boolean;
+  /** Timer para perder o rastro quando a criança quebra a linha de visão na perseguição. */
+  loseSightTimer: number;
 }
 
 export interface SoundWave {
@@ -138,7 +159,7 @@ export interface SoundWave {
   label?: string;
   age: number;
   duration: number;
-  source: 'player' | 'stone' | 'enemy';
+  source: 'player' | 'stone' | 'treat' | 'hazard' | 'enemy';
 }
 
 export interface ThrownObject {
@@ -148,7 +169,7 @@ export interface ThrownObject {
   targetZ: number;
   progress: number;
   duration: number;
-  kind: 'stone';
+  kind: ThrowableKind;
 }
 
 export interface LiteracyWord {
@@ -185,19 +206,19 @@ export interface LevelBounds {
 
 export interface LevelDef {
   id: LevelId;
-  number: number; // 0 = prólogo, 1 = fase 1
+  number: number; // 0 = prólogo, 1 = fase 1, 2 = fase 2
   totalPhases: number;
   title: string;
   subtitle: string;
   mode: 'sunset' | 'night';
-  /** Estilo visual do chão: parque ou rua asfaltada com faixa amarela e calçadas. */
-  groundStyle: 'park' | 'street';
+  groundStyle: 'park' | 'street' | 'yard';
   bounds: LevelBounds;
   spawn: Vec2;
   spawnFacing: number;
   exitZone: ExitZoneDef;
   obstacles: ObstacleDef[];
   interactables: InteractableDef[];
+  hazards?: GroundHazardDef[];
   streetLights: StreetLightDef[];
   enemies: EnemyDef[];
   activeSkills: SkillId[];
@@ -208,6 +229,7 @@ export interface LevelDef {
   caughtHint: string;
   showBeacon: boolean;
   beaconZ: number;
+  nextLevelId?: LevelId;
   diaryEntry?: DiaryEntry;
 }
 
@@ -218,7 +240,6 @@ export interface PlayerProfile {
   readingLevel: ReadingLevel;
   audioEnabled: boolean;
   sfxEnabled: boolean;
-  /** Fallback opcional para voz robótica do navegador (desligado por padrão). */
   browserVoiceFallback: boolean;
 }
 
@@ -237,8 +258,9 @@ export interface GameSnapshot {
   crouching: boolean;
   sneaking: boolean;
   running: boolean;
+  virtualRunActive: boolean;
   hiddenInCover: boolean;
-  holdingStone: boolean;
+  heldItem: ThrowableKind | null;
   aimingThrow: boolean;
   bannerWordKey: string;
   bannerCustomText?: string;
