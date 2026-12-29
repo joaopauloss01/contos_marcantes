@@ -205,6 +205,7 @@ export class SceneManager {
     this.fxGroup.add(this.guideArrow);
 
     window.addEventListener('resize', this.handleResize);
+    this.handleResize();
   }
 
   public dispose(): void {
@@ -216,6 +217,10 @@ export class SceneManager {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.camera.aspect = w / h;
+    // Celular em pé: abre o ângulo para enxergar as calçadas e os inimigos dos lados.
+    const minHalfWidth = Math.tan(THREE.MathUtils.degToRad(18));
+    const fovForWidth = 2 * THREE.MathUtils.radToDeg(Math.atan(minHalfWidth / this.camera.aspect));
+    this.camera.fov = THREE.MathUtils.clamp(fovForWidth, 46, 72);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
   };
