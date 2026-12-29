@@ -43,6 +43,7 @@ Publicado como **Workers Static Assets** com CI/CD automático via **Cloudflare 
 ## Roadmap de Desenvolvimento
 
 - [x] **Etapa 1:** Definição completa do enredo, personagens, sistema educativo, câmera e roteiro das 11 fases *(aprovada)*.
-- [x] **Etapa 2:** Base em **Three.js + TypeScript + Vite** (*greyboxing*), câmera aérea estilo *Resident Evil*, HUD silábico com áudio `pt-BR`, **Prólogo (Praça do Esconde-Esconde)** e **Fase 1 (Os Ladrões do Beco)** + primeira página do *Diário de Coragem*.
-- [ ] **Etapa 3:** Implementação fase a fase (**Fases 2 a 11** + Epílogo).
-- [ ] **Etapa 4:** Modelos 3D opcionais no Blender (`.glb`), efeitos sonoros avançados e polimento visual.
+- [x] **Etapa 2:** Base em **Three.js + TypeScript + Vite** (*greyboxing*), câmera aérea estilo *Resident Evil*, HUD silábico, suporte a MP3s reais, **Prólogo** e **Fase 1 (Os Ladrões da Rua)** com pathfinding A* e stealth honesto.
+- [x] **Etapa 3 (em andamento):** **Fase 2 (O Cachorro Louco)** com armadilhas sonoras (folhas secas e poças), cercas baixas/tronco puláveis, ossos/gravetos, IA caçadora, **Diário multi-página** e **Joystick Analógico 360° multitouch para celular**.
+- [ ] **Próximas:** **Fases 3 a 11** + Epílogo.
+- [ ] **Etapa 4:** Modelos 3D opcionais no Blender (`.glb`), vozes MP3 naturais e polimento visual.

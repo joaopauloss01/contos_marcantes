@@ -5,19 +5,23 @@ import type {
   LevelDef,
   ProtagonistId,
   SoundWave,
+  ThrowableKind,
   ThrownObject,
   Vec2,
 } from '../core/types';
 import {
   createBeaconSiren,
   createChildRig,
+  createDogRig,
+  createHazardMesh,
   createObstacleMesh,
   createParentRig,
   createPoliceBeaconTower,
   createSignMesh,
-  createStoneMesh,
+  createThrowablePickupMesh,
   createThiefRig,
   type CharacterRig,
+  type EnemyAlertVisual,
   type EnemyRig,
   type ParentRig,
 } from './modelFactory';
@@ -32,19 +36,14 @@ export interface ParentAnimState {
   visible: boolean;
 }
 
-interface StoneVisual {
+interface PickupVisual {
   group: THREE.Group;
   ring: THREE.Mesh;
-  rock: THREE.Mesh;
+  item: THREE.Object3D;
 }
 
 /**
- * Gerencia cena Three.js:
- * - Rua asfaltada real (faixa amarela tracejada, calçadas com meio-fio, faixa de pedestres);
- * - Postes em formato L;
- * - Giroflex azul giratório (sem neblina!) na saída norte E na torre POLÍCIA;
- * - Pais animáveis caminhando para fora da praça no Prólogo;
- * - Panorâmica de câmera no Prólogo destacando a luz azul girando.
+ * Gerencia cena Three.js (Praça, Rua Urbana Real e Terreno do Cachorro Louco).
  */
 export class SceneManager {
   public readonly renderer: THREE.WebGLRenderer;
@@ -61,7 +60,7 @@ export class SceneManager {
   private childRig: CharacterRig | null = null;
   private parentRigs = new Map<string, ParentRig>();
   private enemyRigs = new Map<string, EnemyRig>();
-  private stoneVisuals = new Map<string, StoneVisual>();
+  private pickupVisuals = new Map<string, PickupVisual>();
   private hideSpotRing: THREE.Mesh | null = null;
   private exitGateMesh: THREE.Mesh | null = null;
   private exitGlowLight: THREE.PointLight | null = null;
@@ -135,11 +134,11 @@ export class SceneManager {
     this.scene.add(this.levelGroup, this.fxGroup);
 
     this.thrownMesh = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.22, 0),
+      new THREE.DodecahedronGeometry(0.24, 0),
       new THREE.MeshStandardMaterial({
         color: '#f8fafc',
         emissive: '#38bdf8',
-        emissiveIntensity: 0.6,
+        emissiveIntensity: 0.55,
       })
     );
     this.thrownMesh.visible = false;
@@ -225,7 +224,7 @@ export class SceneManager {
     this.clearGroup(this.levelGroup);
     this.parentRigs.clear();
     this.enemyRigs.clear();
-    this.stoneVisuals.clear();
+    this.pickupVisuals.clear();
     this.flickerLights = [];
     this.hideSpotRing = null;
     this.exitGateMesh = null;
@@ -246,7 +245,6 @@ export class SceneManager {
     const groundD = lenZ + 34;
 
     if (level.groundStyle === 'street') {
-      // Asfalto escuro realista
       const asphalt = new THREE.Mesh(
         new THREE.PlaneGeometry(groundW, groundD),
         new THREE.MeshStandardMaterial({ color: '#1b2430', roughness: 0.94, metalness: 0.04 })
@@ -256,7 +254,6 @@ export class SceneManager {
       asphalt.receiveShadow = true;
       this.levelGroup.add(asphalt);
 
-      // Calçadas elevadas com meio-fio cinza nos dois lados (x: -7..-11.8 e 7..11.8)
       const sidewalkMat = new THREE.MeshStandardMaterial({ color: '#3b4656', roughness: 0.92 });
       const curbMat = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.85 });
       [-9.5, 9.5].forEach((sx) => {
@@ -270,7 +267,6 @@ export class SceneManager {
         this.levelGroup.add(curb);
       });
 
-      // Faixa amarela central tracejada
       const dashMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
       for (let dz = level.bounds.maxZ - 1.5; dz >= level.bounds.minZ + 4.5; dz -= 3.6) {
         const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 1.8), dashMat);
@@ -279,7 +275,6 @@ export class SceneManager {
         this.levelGroup.add(dash);
       }
 
-      // Faixa de pedestres branca perto da saída norte
       const stripeMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
       for (let sx = -5.6; sx <= 5.6; sx += 1.4) {
         const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 2.4), stripeMat);
@@ -287,8 +282,26 @@ export class SceneManager {
         stripe.position.set(sx, 0.025, level.exitZone.z + 2.4);
         this.levelGroup.add(stripe);
       }
+    } else if (level.groundStyle === 'yard') {
+      // Gramado noturno escuro com trilha central de terra batida (Fase 2 — Cachorro Louco)
+      const grass = new THREE.Mesh(
+        new THREE.PlaneGeometry(groundW, groundD),
+        new THREE.MeshStandardMaterial({ color: '#1b3523', roughness: 0.96, metalness: 0.02 })
+      );
+      grass.rotation.x = -Math.PI * 0.5;
+      grass.position.set(0, 0, midZ - 6);
+      grass.receiveShadow = true;
+      this.levelGroup.add(grass);
+
+      const dirt = new THREE.Mesh(
+        new THREE.PlaneGeometry(6.8, lenZ + 4),
+        new THREE.MeshStandardMaterial({ color: '#453528', roughness: 0.96 })
+      );
+      dirt.rotation.x = -Math.PI * 0.5;
+      dirt.position.set(0, 0.014, midZ);
+      dirt.receiveShadow = true;
+      this.levelGroup.add(dirt);
     } else {
-      // Gramado do parque / praça (Prólogo)
       const grass = new THREE.Mesh(
         new THREE.PlaneGeometry(groundW, groundD),
         new THREE.MeshStandardMaterial({ color: '#3b6b40', roughness: 0.94, metalness: 0.04 })
@@ -298,7 +311,6 @@ export class SceneManager {
       grass.receiveShadow = true;
       this.levelGroup.add(grass);
 
-      // Trilha central de pedra/areia por onde os pais caminham embora
       const path = new THREE.Mesh(
         new THREE.PlaneGeometry(4.6, lenZ + 8),
         new THREE.MeshStandardMaterial({ color: '#c2b280', roughness: 0.9 })
@@ -309,12 +321,19 @@ export class SceneManager {
       this.levelGroup.add(path);
     }
 
-    // Obstáculos greybox urbanos / praça
+    // Armadilhas sonoras no chão (folhas secas, poças)
+    if (level.hazards) {
+      for (const h of level.hazards) {
+        this.levelGroup.add(createHazardMesh(h));
+      }
+    }
+
+    // Obstáculos greybox
     for (const obs of level.obstacles) {
       this.levelGroup.add(createObstacleMesh(obs));
     }
 
-    // Portão / Zona de saída norte
+    // Portão / Zona de saída norte + giroflex azul
     const exitPad = new THREE.Mesh(
       new THREE.PlaneGeometry(level.exitZone.w, level.exitZone.d),
       new THREE.MeshBasicMaterial({
@@ -329,7 +348,6 @@ export class SceneManager {
     this.exitGateMesh = exitPad;
     this.levelGroup.add(exitPad);
 
-    // Arco de saída com GIROFLEX AZUL visível direto no portão!
     const archMat = new THREE.MeshStandardMaterial({ color: '#0284c7', metalness: 0.45, roughness: 0.4 });
     const leftPost = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.8, 0.45), archMat);
     leftPost.position.set(level.exitZone.x - level.exitZone.w * 0.5, 1.9, level.exitZone.z - 0.6);
@@ -352,11 +370,11 @@ export class SceneManager {
 
     // Interativos
     for (const item of level.interactables) {
-      if (item.kind === 'stone') {
-        const visual = createStoneMesh();
+      if (item.kind === 'stone' || item.kind === 'bone' || item.kind === 'stick') {
+        const visual = createThrowablePickupMesh(item.kind);
         visual.group.position.set(item.x, 0, item.z);
         this.levelGroup.add(visual.group);
-        this.stoneVisuals.set(item.id, visual);
+        this.pickupVisuals.set(item.id, visual);
       } else if (item.kind === 'sign') {
         const sign = createSignMesh(item.text ?? item.labelWordKey.toUpperCase(), item.color ?? '#dc2626');
         sign.position.set(item.x, 0, item.z);
@@ -384,7 +402,7 @@ export class SceneManager {
       }
     }
 
-    // Postes de rua em formato L inclinado sobre a rua
+    // Postes em L
     level.streetLights.forEach((sl, idx) => {
       const armDir = sl.armDirX ?? 0;
       const bulbX = sl.x + armDir * 1.4;
@@ -418,7 +436,6 @@ export class SceneManager {
       }
     });
 
-    // Torre da Delegacia com giroflex azul gigante ao norte
     if (level.showBeacon) {
       const beacon = createPoliceBeaconTower();
       beacon.group.position.set(0, 0, level.beaconZ);
@@ -428,15 +445,13 @@ export class SceneManager {
       this.levelGroup.add(beacon.group);
     }
 
-    // Protagonista
     this.childRig = createChildRig(protagonistId, backpackColor);
     this.childRig.root.position.set(level.spawn.x, 0, level.spawn.z);
     this.childRig.root.rotation.y = level.spawnFacing;
     this.levelGroup.add(this.childRig.root);
 
-    // Inimigos
     for (const enemyDef of level.enemies) {
-      const rig = createThiefRig(enemyDef);
+      const rig = enemyDef.kind === 'dog' ? createDogRig(enemyDef) : createThiefRig(enemyDef);
       this.levelGroup.add(rig.root);
       this.enemyRigs.set(enemyDef.id, rig);
     }
@@ -471,8 +486,8 @@ export class SceneManager {
     this.shakeTime = duration;
   }
 
-  public setStoneCollected(id: string, collected: boolean): void {
-    const visual = this.stoneVisuals.get(id);
+  public setPickupCollected(id: string, collected: boolean): void {
+    const visual = this.pickupVisuals.get(id);
     if (visual) visual.group.visible = !collected;
   }
 
@@ -501,7 +516,7 @@ export class SceneManager {
       sneaking: boolean;
       crouching: boolean;
       jumpY: number;
-      holdingStone: boolean;
+      heldItem: ThrowableKind | null;
       walkCycle: number;
     };
     parents: ParentAnimState[];
@@ -524,7 +539,6 @@ export class SceneManager {
         fl.base * (0.86 + Math.sin(time * 9.5 + fl.phase) * 0.09 + Math.sin(time * 23 + fl.phase) * 0.05);
     }
 
-    // Giroflex azul girando rápido e bem visível
     if (this.beaconRotator) {
       this.beaconRotator.rotation.y = time * 4.0;
     }
@@ -532,26 +546,24 @@ export class SceneManager {
       this.exitSirenRotator.rotation.y = time * 4.8;
     }
 
-    this.stoneVisuals.forEach((sv, idxStr) => {
-      if (!sv.group.visible) return;
+    this.pickupVisuals.forEach((pv, idxStr) => {
+      if (!pv.group.visible) return;
       const offset = idxStr.length * 0.7;
       const s = 1 + Math.sin(time * 4 + offset) * 0.14;
-      sv.ring.scale.set(s, s, 1);
-      sv.rock.rotation.y = time * 1.4 + offset;
+      pv.ring.scale.set(s, s, 1);
+      pv.item.rotation.y = time * 1.5 + offset;
     });
     if (this.hideSpotRing && this.hideSpotRing.visible) {
       const s = 1 + Math.sin(time * 3.8) * 0.12;
       this.hideSpotRing.scale.set(s, s, 1);
     }
 
-    // Atualiza protagonista
     if (this.childRig) {
       this.childRig.root.position.set(params.playerPos.x, 0, params.playerPos.z);
       this.childRig.root.rotation.y = params.playerFacing;
       this.childRig.setPose(params.playerPose);
     }
 
-    // Atualiza pais animados (caminhando para longe no Prólogo)
     for (const ps of params.parents) {
       const rig = this.parentRigs.get(ps.id);
       if (!rig) continue;
@@ -561,18 +573,15 @@ export class SceneManager {
       rig.setWalking(ps.moving, ps.walkCycle);
     }
 
-    // Atualiza inimigos
     for (const e of params.enemies) {
       const rig = this.enemyRigs.get(e.def.id);
       if (!rig) continue;
       rig.root.position.set(e.x, 0, e.z);
       rig.root.rotation.y = e.facingAngle;
-      const alertState =
-        e.state === 'chase' || e.alertProgress > 0.72
-          ? 'exclaim'
-          : e.state === 'investigate' || e.alertProgress > 0.15
-          ? 'question'
-          : 'none';
+      let alertState: EnemyAlertVisual = 'none';
+      if (e.distractedByTreat) alertState = 'treat';
+      else if (e.state === 'chase' || e.alertProgress > 0.72) alertState = 'exclaim';
+      else if (e.state === 'investigate' || e.alertProgress > 0.15) alertState = 'question';
       rig.setWalkCycle(e.walkCycle, alertState);
     }
 
@@ -580,6 +589,20 @@ export class SceneManager {
 
     if (params.thrown) {
       this.thrownMesh.visible = true;
+      const mat = this.thrownMesh.material as THREE.MeshStandardMaterial;
+      if (params.thrown.kind === 'bone') {
+        mat.color.set('#fefce8');
+        mat.emissive.set('#fbbf24');
+        this.thrownMesh.scale.set(1.5, 0.7, 0.7);
+      } else if (params.thrown.kind === 'stick') {
+        mat.color.set('#92400e');
+        mat.emissive.set('#f59e0b');
+        this.thrownMesh.scale.set(1.9, 0.45, 0.45);
+      } else {
+        mat.color.set('#f8fafc');
+        mat.emissive.set('#38bdf8');
+        this.thrownMesh.scale.set(1, 1, 1);
+      }
       const p = params.thrown.progress;
       const x = THREE.MathUtils.lerp(params.thrown.startX, params.thrown.targetX, p);
       const z = THREE.MathUtils.lerp(params.thrown.startZ, params.thrown.targetZ, p);
@@ -626,7 +649,6 @@ export class SceneManager {
       this.guideArrow.visible = false;
     }
 
-    // Câmera aérea elevada estilo Resident Evil com suporte a panorâmica cinematográfica
     if (params.screen === 'title') {
       const orbitX = Math.sin(time * 0.24) * 5.0;
       const orbitZ = -18.0 + Math.cos(time * 0.18) * 3.5;

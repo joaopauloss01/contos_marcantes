@@ -1,7 +1,7 @@
 import './style.css';
 import { GameEngine } from './game/gameEngine';
 import { HudController } from './ui/hudController';
-import { TouchControls } from './ui/touchControls';
+import { enableTouchSkills } from './ui/touchControls';
 
 const container = document.getElementById('scene-container');
 if (!container) {
@@ -10,4 +10,4 @@ if (!container) {
 
 const engine = new GameEngine(container);
 new HudController(engine);
-new TouchControls(engine);
+enableTouchSkills();

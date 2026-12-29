@@ -149,6 +149,7 @@ export const PHASE_01_THIEVES: LevelDef = {
   caughtHint: 'Opa! A lanterna te viu! Lembre: abaixar só esconde se houver um CAR-RO, MU-RO ou AR-BUS-TO entre você e o ladrão.',
   showBeacon: true,
   beaconZ: -48,
+  nextLevelId: 'phase02',
   diaryEntry: {
     phaseNumber: 1,
     title: 'Os Ladrões da Rua',

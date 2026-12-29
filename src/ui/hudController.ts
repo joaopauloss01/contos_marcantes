@@ -1,8 +1,11 @@
 import { PHASE_01_THIEVES } from '../core/levels/phase01_thieves';
+import { PHASE_02_MAD_DOG } from '../core/levels/phase02_mad_dog';
 import { getWord, renderSyllableBadgeHTML, renderWordHTML } from '../core/literacy';
 import type {
   BackpackColor,
+  DiaryEntry,
   GameSnapshot,
+  LevelId,
   ProtagonistId,
   ReadingLevel,
   SaveState,
@@ -10,8 +13,17 @@ import type {
 } from '../core/types';
 import type { GameEngine } from '../game/gameEngine';
 
+const DIARY_ENTRIES: Record<number, DiaryEntry | undefined> = {
+  1: PHASE_01_THIEVES.diaryEntry,
+  2: PHASE_02_MAD_DOG.diaryEntry,
+};
+
 /**
- * Controla toda a camada de interface (Tela inicial, HUD educativo, Susto lúdico e Diário de Coragem).
+ * Controla toda a camada de interface:
+ * - Tela inicial (com Fase 1 e Fase 2);
+ * - HUD educativo e Joystick Virtual 360° multitouch para celular;
+ * - Modal de Susto Lúdico contextual;
+ * - Diário de Coragem multi-página.
  */
 export class HudController {
   private titleScreen = document.getElementById('screen-title') as HTMLElement;
@@ -31,6 +43,8 @@ export class HudController {
   private hudHandIcon = document.getElementById('hud-hand-icon') as HTMLElement;
   private hudHandWord = document.getElementById('hud-hand-word') as HTMLElement;
   private audioBtn = document.getElementById('btn-toggle-audio') as HTMLButtonElement;
+  private caughtEmoji = document.getElementById('caught-emoji') as HTMLElement;
+  private caughtTitle = document.getElementById('caught-title') as HTMLElement;
   private caughtTip = document.getElementById('caught-tip') as HTMLElement;
   private dangerVignette = document.getElementById('danger-vignette') as HTMLElement;
   private browserVoiceChk = document.getElementById('chk-browser-voice') as HTMLInputElement;
@@ -38,20 +52,27 @@ export class HudController {
   private diaryStamp = document.getElementById('diary-stamp') as HTMLElement;
   private diaryContent = document.getElementById('diary-content') as HTMLElement;
   private diaryVictoryActions = document.getElementById('diary-victory-actions') as HTMLElement;
+  private diaryNextBtn = document.getElementById('btn-diary-next') as HTMLButtonElement;
+  private diaryTeaser = document.getElementById('diary-next-teaser') as HTMLElement;
+
+  private joystickEl = document.getElementById('virtual-joystick') as HTMLElement;
+  private joystickKnob = document.getElementById('joystick-knob') as HTMLElement;
+  private activeJoyPointerId: number | null = null;
 
   private lastSnapshot: GameSnapshot | null = null;
   private lastSave: SaveState | null = null;
   private diaryOpenManual = false;
+  private activeDiaryPage = 1;
   private lastRenderedBannerKey = '';
   private lastReadingLevel: ReadingLevel = 'syllables';
 
   constructor(private readonly engine: GameEngine) {
     this.bindEvents();
+    this.bindJoystick();
     this.engine.subscribe((snap, save) => this.render(snap, save));
   }
 
   private bindEvents(): void {
-    // Protagonista
     document.querySelectorAll<HTMLButtonElement>('[data-protagonist]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.protagonist as ProtagonistId;
@@ -59,7 +80,6 @@ export class HudController {
       });
     });
 
-    // Cor da mochila
     document.querySelectorAll<HTMLButtonElement>('[data-color]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const color = btn.dataset.color as BackpackColor;
@@ -67,12 +87,10 @@ export class HudController {
       });
     });
 
-    // Nome
     this.playerNameInput.addEventListener('input', () => {
       this.engine.updateProfile({ playerName: this.playerNameInput.value.trim() });
     });
 
-    // Nível de leitura
     document.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const level = btn.dataset.level as ReadingLevel;
@@ -80,7 +98,6 @@ export class HudController {
       });
     });
 
-    // Fallback opcional de voz do navegador
     this.browserVoiceChk.addEventListener('change', () => {
       this.engine.updateProfile({ browserVoiceFallback: this.browserVoiceChk.checked });
     });
@@ -94,10 +111,21 @@ export class HudController {
       this.diaryOpenManual = false;
       this.engine.startLevel('phase01');
     });
+    document.getElementById('btn-start-phase2')?.addEventListener('click', () => {
+      this.diaryOpenManual = false;
+      this.engine.startLevel('phase02');
+    });
     document.getElementById('btn-open-diary-title')?.addEventListener('click', () => {
       this.diaryOpenManual = true;
       this.renderDiary();
       this.modalDiary.classList.remove('hidden');
+    });
+
+    // Evita que toques no HUD disparem arremesso acidental no canvas 3D
+    this.hud.addEventListener('pointerdown', (ev) => {
+      if ((ev.target as HTMLElement).closest('button, #virtual-joystick, .hud-cluster, .skill-bar, .hand-slot')) {
+        ev.stopPropagation();
+      }
     });
 
     // Botões HUD
@@ -109,6 +137,9 @@ export class HudController {
     });
     document.getElementById('btn-open-diary-hud')?.addEventListener('click', () => {
       this.diaryOpenManual = true;
+      if (this.lastSnapshot && this.lastSnapshot.level.number > 0) {
+        this.activeDiaryPage = this.lastSnapshot.level.number;
+      }
       this.renderDiary();
       this.modalDiary.classList.remove('hidden');
     });
@@ -118,48 +149,43 @@ export class HudController {
       }
     });
 
-    // Habilidades
+    // Habilidades (todas como toggle amigável no celular!)
     document.getElementById('btn-skill-crouch')?.addEventListener('click', () => this.engine.toggleCrouch());
     document.getElementById('btn-skill-sneak')?.addEventListener('click', () => this.engine.toggleSneak());
-    const runBtn = document.getElementById('btn-skill-run');
-    runBtn?.addEventListener('pointerdown', () => this.engine.setVirtualRun(true));
-    runBtn?.addEventListener('pointerup', () => this.engine.setVirtualRun(false));
-    runBtn?.addEventListener('pointerleave', () => this.engine.setVirtualRun(false));
+    document.getElementById('btn-skill-run')?.addEventListener('click', () => this.engine.toggleVirtualRun());
     document.getElementById('btn-skill-jump')?.addEventListener('click', () => this.engine.triggerJump());
     document.getElementById('btn-skill-throw')?.addEventListener('click', () => this.engine.triggerThrowButton());
-
-    // D-pad virtual
-    document.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((btn) => {
-      const dir = btn.dataset.dir;
-      const move = (active: boolean) => {
-        if (!active) {
-          this.engine.setVirtualMove(0, 0);
-          return;
-        }
-        if (dir === 'up') this.engine.setVirtualMove(0, -1);
-        else if (dir === 'down') this.engine.setVirtualMove(0, 1);
-        else if (dir === 'left') this.engine.setVirtualMove(-1, 0);
-        else if (dir === 'right') this.engine.setVirtualMove(1, 0);
-      };
-      btn.addEventListener('pointerdown', () => move(true));
-      btn.addEventListener('pointerup', () => move(false));
-      btn.addEventListener('pointerleave', () => move(false));
-      btn.addEventListener('pointercancel', () => move(false));
-    });
 
     // Modal Susto Lúdico
     document.getElementById('btn-retry-caught')?.addEventListener('click', () => this.engine.restartLevel());
     document.getElementById('btn-caught-menu')?.addEventListener('click', () => this.engine.goToTitle());
 
-    // Modal Diário
+    // Abas do Diário de Coragem
+    document.querySelectorAll<HTMLButtonElement>('[data-diary-page]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const page = Number(tab.dataset.diaryPage) || 1;
+        this.activeDiaryPage = page;
+        this.renderDiary();
+      });
+    });
+
+    // Ações do Diário
     document.getElementById('btn-close-diary')?.addEventListener('click', () => {
       this.diaryOpenManual = false;
       this.modalDiary.classList.add('hidden');
     });
+    this.diaryNextBtn.addEventListener('click', () => {
+      this.diaryOpenManual = false;
+      this.modalDiary.classList.add('hidden');
+      const next = this.lastSnapshot?.level.nextLevelId;
+      if (next) this.engine.startLevel(next);
+      else this.engine.startLevel('phase02');
+    });
     document.getElementById('btn-diary-replay')?.addEventListener('click', () => {
       this.diaryOpenManual = false;
       this.modalDiary.classList.add('hidden');
-      this.engine.startLevel('phase01');
+      const id: LevelId = this.activeDiaryPage === 2 ? 'phase02' : 'phase01';
+      this.engine.startLevel(id);
     });
     document.getElementById('btn-diary-menu')?.addEventListener('click', () => {
       this.diaryOpenManual = false;
@@ -168,12 +194,75 @@ export class HudController {
     });
   }
 
+  /**
+   * Joystick analógico 360° multitouch usando Pointer Capture.
+   * Funciona no celular (dedo arrastando) e também com mouse no PC.
+   */
+  private bindJoystick(): void {
+    const updateFromClient = (clientX: number, clientY: number) => {
+      const rect = this.joystickEl.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const maxDist = rect.width * 0.36;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxDist && dist > 0) {
+        dx = (dx / dist) * maxDist;
+        dy = (dy / dist) * maxDist;
+      }
+      this.joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      const nx = dist < 4 ? 0 : dx / maxDist;
+      const nz = dist < 4 ? 0 : dy / maxDist;
+      this.engine.setVirtualMove(nx, nz);
+    };
+
+    const reset = () => {
+      this.activeJoyPointerId = null;
+      this.joystickEl.classList.remove('active');
+      this.joystickKnob.style.transform = 'translate(0px, 0px)';
+      this.engine.setVirtualMove(0, 0);
+    };
+
+    this.joystickEl.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (this.activeJoyPointerId !== null) return;
+      this.activeJoyPointerId = ev.pointerId;
+      this.joystickEl.classList.add('active');
+      try {
+        this.joystickEl.setPointerCapture(ev.pointerId);
+      } catch {
+        // fallback gracioso
+      }
+      updateFromClient(ev.clientX, ev.clientY);
+    });
+
+    this.joystickEl.addEventListener('pointermove', (ev) => {
+      if (ev.pointerId !== this.activeJoyPointerId) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      updateFromClient(ev.clientX, ev.clientY);
+    });
+
+    this.joystickEl.addEventListener('pointerup', (ev) => {
+      if (ev.pointerId !== this.activeJoyPointerId) return;
+      ev.stopPropagation();
+      reset();
+    });
+
+    this.joystickEl.addEventListener('pointercancel', (ev) => {
+      if (ev.pointerId !== this.activeJoyPointerId) return;
+      reset();
+    });
+  }
+
   private render(snap: GameSnapshot, save: SaveState): void {
+    const prevScreen = this.lastSnapshot?.screen;
     this.lastSnapshot = snap;
     this.lastSave = save;
     const { profile } = save;
 
-    // Atualiza seletores da tela inicial
     document.querySelectorAll<HTMLButtonElement>('[data-protagonist]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.protagonist === profile.protagonistId);
     });
@@ -188,26 +277,26 @@ export class HudController {
     }
     this.browserVoiceChk.checked = profile.browserVoiceFallback;
 
-    // Borda vermelha suave pulsando quando a lanterna toca na criança
     if (snap.screen === 'playing' && snap.maxAlertLevel > 0.25) {
       this.dangerVignette.style.opacity = String(Math.min(0.92, (snap.maxAlertLevel - 0.2) * 1.15));
     } else {
       this.dangerVignette.style.opacity = '0';
     }
 
-    // Controle de visibilidade das telas
     this.titleScreen.classList.toggle('hidden', snap.screen !== 'title');
     this.hud.classList.toggle('hidden', snap.screen !== 'playing');
     this.modalCaught.classList.toggle('hidden', snap.screen !== 'caught');
 
     if (snap.screen === 'victory') {
+      if (prevScreen !== 'victory' && snap.level.number > 0) {
+        this.activeDiaryPage = snap.level.number;
+      }
       this.renderDiary();
       this.modalDiary.classList.remove('hidden');
     } else if (!this.diaryOpenManual) {
       this.modalDiary.classList.add('hidden');
     }
 
-    // Atualiza HUD
     const defaultName = profile.protagonistId === 'leo' ? 'LÉO' : 'LIA';
     this.hudPortrait.textContent = profile.protagonistId === 'leo' ? '👦' : '👧';
     this.hudName.textContent = profile.playerName ? profile.playerName.toUpperCase() : defaultName;
@@ -219,7 +308,6 @@ export class HudController {
         ? 'Prólogo'
         : `Fase ${snap.level.number} / ${snap.level.totalPhases}`;
 
-    // Faixa de alfabetização
     const bannerSig = `${snap.bannerWordKey}|${snap.bannerCustomText ?? ''}|${profile.readingLevel}|${snap.level.id}`;
     if (bannerSig !== this.lastRenderedBannerKey || this.lastReadingLevel !== profile.readingLevel) {
       this.lastRenderedBannerKey = bannerSig;
@@ -231,7 +319,6 @@ export class HudController {
       this.hudBannerSub.textContent = snap.bannerCustomText ?? snap.level.hintText;
     }
 
-    // Pílula de cobertura
     if (snap.hiddenInCover) {
       this.hudCoverPill.classList.remove('hidden');
       this.hudCoverPill.innerHTML = `🛡️ ${renderSyllableBadgeHTML('escondido', profile.readingLevel)}`;
@@ -239,7 +326,6 @@ export class HudController {
       this.hudCoverPill.classList.add('hidden');
     }
 
-    // Botões de habilidade visíveis conforme a fase
     const skillLabelMap: Record<SkillId, { id: string; wordKey: string }> = {
       crouch: { id: 'lbl-crouch', wordKey: 'abaixar' },
       sneak: { id: 'lbl-sneak', wordKey: 'silencio' },
@@ -261,14 +347,20 @@ export class HudController {
 
     document.getElementById('btn-skill-crouch')?.classList.toggle('active', snap.crouching);
     document.getElementById('btn-skill-sneak')?.classList.toggle('active', snap.sneaking);
-    document.getElementById('btn-skill-run')?.classList.toggle('active', snap.running);
+    document.getElementById('btn-skill-run')?.classList.toggle('active', snap.running || snap.virtualRunActive);
     const throwBtn = document.getElementById('btn-skill-throw');
-    throwBtn?.classList.toggle('disabled', !snap.holdingStone);
+    throwBtn?.classList.toggle('disabled', !snap.heldItem);
     throwBtn?.classList.toggle('aiming', snap.aimingThrow);
 
     // Mão / Inventário
-    this.hudHandSlot.classList.toggle('has-item', snap.holdingStone);
-    if (snap.holdingStone) {
+    this.hudHandSlot.classList.toggle('has-item', Boolean(snap.heldItem));
+    if (snap.heldItem === 'bone') {
+      this.hudHandIcon.textContent = '🦴';
+      this.hudHandWord.innerHTML = renderSyllableBadgeHTML('osso', profile.readingLevel);
+    } else if (snap.heldItem === 'stick') {
+      this.hudHandIcon.textContent = '🪵';
+      this.hudHandWord.innerHTML = renderSyllableBadgeHTML('graveto', profile.readingLevel);
+    } else if (snap.heldItem === 'stone') {
       this.hudHandIcon.textContent = '🪨';
       this.hudHandWord.innerHTML = renderSyllableBadgeHTML('pedra', profile.readingLevel);
     } else {
@@ -276,31 +368,60 @@ export class HudController {
       this.hudHandWord.textContent = 'Vazia';
     }
 
-    // Dica de susto lúdico
     if (snap.screen === 'caught') {
+      if (snap.level.id === 'phase02') {
+        this.caughtEmoji.textContent = '🐕😮';
+        this.caughtTitle.textContent = 'Opa! O cachorro te alcançou!';
+      } else {
+        this.caughtEmoji.textContent = '🔦😮';
+        this.caughtTitle.textContent = 'Opa! A lanterna te achou!';
+      }
       this.caughtTip.textContent = snap.level.caughtHint;
     }
   }
 
   private renderDiary(): void {
     const save = this.lastSave;
-    const entry = PHASE_01_THIEVES.diaryEntry;
+    const entry = DIARY_ENTRIES[this.activeDiaryPage];
     if (!save || !entry) return;
 
-    const unlocked = save.unlockedDiaryPhases.includes(1);
+    document.querySelectorAll<HTMLButtonElement>('[data-diary-page]').forEach((tab) => {
+      const p = Number(tab.dataset.diaryPage);
+      tab.classList.toggle('active', p === this.activeDiaryPage);
+      tab.classList.toggle('unlocked', save.unlockedDiaryPhases.includes(p));
+    });
+
+    const unlocked = save.unlockedDiaryPhases.includes(this.activeDiaryPage);
     const level = save.profile.readingLevel;
     this.diaryStamp.textContent = unlocked
-      ? `Página 1 de 11 • Conquistada!`
-      : `Página 1 de 11 • Bloqueada`;
+      ? `Página ${this.activeDiaryPage} de 11 • Conquistada!`
+      : `Página ${this.activeDiaryPage} de 11 • Bloqueada`;
+
+    // Botão Próxima Fase
+    if (this.lastSnapshot?.screen === 'victory' && this.lastSnapshot.level.nextLevelId === 'phase02') {
+      this.diaryNextBtn.textContent = '▶ Fase 2: Cachorro Louco';
+      this.diaryNextBtn.classList.remove('hidden');
+    } else if (this.activeDiaryPage === 1 && unlocked) {
+      this.diaryNextBtn.textContent = '▶ Jogar Fase 2: Cachorro Louco';
+      this.diaryNextBtn.classList.remove('hidden');
+    } else {
+      this.diaryNextBtn.classList.add('hidden');
+    }
+
+    this.diaryTeaser.innerHTML =
+      this.activeDiaryPage === 1
+        ? 'Próxima fase disponível: <strong>Fase 2 — O Cachorro Louco</strong> 🐕'
+        : 'Próxima fase em breve: <strong>Fase 3 — Os Sequestradores</strong> 🚐';
 
     if (!unlocked) {
+      const phaseTitle = this.activeDiaryPage === 1 ? 'Fase 1 — Os Ladrões da Rua' : 'Fase 2 — O Cachorro Louco';
       this.diaryContent.innerHTML = `
         <div class="diary-locked">
           <div style="font-size:2.4rem;margin-bottom:8px;">🔒</div>
-          <p>Conclua a <strong>Fase 1 — Os Ladrões do Beco</strong> para desbloquear a primeira figurinha, as palavras aprendidas e a dica de segurança!</p>
+          <p>Conclua a <strong>${phaseTitle}</strong> para desbloquear esta figurinha, as palavras aprendidas e a dica de segurança!</p>
         </div>
       `;
-      this.diaryVictoryActions.classList.add('hidden');
+      this.diaryVictoryActions.classList.toggle('hidden', true);
       return;
     }
 

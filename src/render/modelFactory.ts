@@ -2,18 +2,19 @@ import * as THREE from 'three';
 import type {
   BackpackColor,
   EnemyDef,
+  GroundHazardDef,
   ObstacleDef,
   ProtagonistId,
+  ThrowableKind,
 } from '../core/types';
 import { BACKPACK_HEX } from '../core/types';
 
 /**
- * Fábrica Modular de Modelos 3D (Greyboxing Estilizado — Rua Urbana Real).
+ * Fábrica Modular de Modelos 3D (Greyboxing Estilizado — Rua, Praça e Terreno do Cão).
  *
  * Ponto de extensão para o Blender:
  * Quando houver modelos .glb exportados do Blender, basta usar `GLTFLoader`
- * dentro destas mesmas funções e retornar o mesmo `CharacterRig` / `EnemyRig` / `ParentRig`
- * sem alterar nenhuma linha da lógica em `src/core/` ou `src/game/`.
+ * dentro destas mesmas funções e retornar os mesmos rigs sem alterar `src/core/` ou `src/game/`.
  */
 
 export interface CharacterPose {
@@ -22,7 +23,7 @@ export interface CharacterPose {
   sneaking: boolean;
   crouching: boolean;
   jumpY: number;
-  holdingStone: boolean;
+  heldItem: ThrowableKind | null;
   walkCycle: number;
 }
 
@@ -37,13 +38,13 @@ export interface ParentRig {
   setWalking: (moving: boolean, walkCycle: number) => void;
 }
 
+export type EnemyAlertVisual = 'none' | 'question' | 'exclaim' | 'treat';
+
 export interface EnemyRig {
   root: THREE.Group;
-  spotlight: THREE.SpotLight;
-  spotTarget: THREE.Object3D;
   coneMesh: THREE.Mesh;
   alertSprite: THREE.Sprite;
-  setWalkCycle: (phase: number, alertState: 'none' | 'question' | 'exclaim') => void;
+  setWalkCycle: (phase: number, alertState: EnemyAlertVisual) => void;
 }
 
 function makeTextTexture(
@@ -98,7 +99,7 @@ function makeBadgeSpriteTexture(symbol: string, bg: string, fg: string): THREE.C
     ctx.stroke();
 
     ctx.fillStyle = fg;
-    ctx.font = '900 72px "Fredoka", "Nunito", sans-serif';
+    ctx.font = '900 66px "Fredoka", "Nunito", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(symbol, size / 2, size / 2 + 4);
@@ -106,6 +107,48 @@ function makeBadgeSpriteTexture(symbol: string, bg: string, fg: string): THREE.C
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function buildBoneMesh(scale = 1): THREE.Group {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: '#fefce8',
+    emissive: '#fbbf24',
+    emissiveIntensity: 0.28,
+    roughness: 0.45,
+  });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.065 * scale, 0.065 * scale, 0.46 * scale, 8), mat);
+  shaft.rotation.z = Math.PI * 0.5;
+  const endGeo = new THREE.SphereGeometry(0.08 * scale, 8, 8);
+  [
+    [-0.22, 0.06],
+    [-0.22, -0.06],
+    [0.22, 0.06],
+    [0.22, -0.06],
+  ].forEach(([ox, oz]) => {
+    const e = new THREE.Mesh(endGeo, mat);
+    e.position.set(ox * scale, 0, oz * scale);
+    g.add(e);
+  });
+  g.add(shaft);
+  return g;
+}
+
+function buildStickMesh(scale = 1): THREE.Group {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: '#854d0e',
+    emissive: '#a16207',
+    emissiveIntensity: 0.25,
+    roughness: 0.85,
+  });
+  const main = new THREE.Mesh(new THREE.CylinderGeometry(0.045 * scale, 0.055 * scale, 0.56 * scale, 8), mat);
+  main.rotation.z = Math.PI * 0.42;
+  const twig = new THREE.Mesh(new THREE.CylinderGeometry(0.025 * scale, 0.03 * scale, 0.22 * scale, 6), mat);
+  twig.position.set(0.08 * scale, 0.05 * scale, 0.07 * scale);
+  twig.rotation.x = 0.7;
+  g.add(main, twig);
+  return g;
 }
 
 export function createChildRig(
@@ -133,7 +176,6 @@ export function createChildRig(
     roughness: 0.55,
   });
 
-  // Pernas
   const leftLeg = new THREE.Group();
   leftLeg.position.set(-0.16, 0.42, 0);
   const rightLeg = new THREE.Group();
@@ -160,13 +202,11 @@ export function createChildRig(
 
   bodyPivot.add(leftLeg, rightLeg);
 
-  // Tronco
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.36, 8, 12), jacketMat);
   torso.position.y = 0.78;
   torso.castShadow = true;
   bodyPivot.add(torso);
 
-  // Mochila escolar
   const pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.22), backpackMat);
   pack.position.set(0, 0.82, -0.28);
   pack.castShadow = true;
@@ -175,7 +215,6 @@ export function createChildRig(
   packPocket.position.set(0, 0.72, -0.4);
   bodyPivot.add(packPocket);
 
-  // Braços
   const armGeo = new THREE.CapsuleGeometry(0.08, 0.28, 6, 8);
   const leftArm = new THREE.Group();
   leftArm.position.set(-0.34, 0.96, 0);
@@ -191,7 +230,7 @@ export function createChildRig(
   rArmMesh.castShadow = true;
   rightArm.add(rArmMesh);
 
-  // Pedra na mão
+  // Itens na mão (pedra, osso ou graveto)
   const heldStone = new THREE.Mesh(
     new THREE.DodecahedronGeometry(0.14, 0),
     new THREE.MeshStandardMaterial({
@@ -203,11 +242,19 @@ export function createChildRig(
   );
   heldStone.position.set(0, -0.32, 0.12);
   heldStone.visible = false;
-  rightArm.add(heldStone);
+
+  const heldBone = buildBoneMesh(0.78);
+  heldBone.position.set(0, -0.32, 0.16);
+  heldBone.visible = false;
+
+  const heldStick = buildStickMesh(0.85);
+  heldStick.position.set(0, -0.32, 0.16);
+  heldStick.visible = false;
+
+  rightArm.add(heldStone, heldBone, heldStick);
 
   bodyPivot.add(leftArm, rightArm);
 
-  // Cabeça
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 1.32, 0.02);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.31, 16, 14), skinMat);
@@ -274,7 +321,7 @@ export function createChildRig(
       leftLeg.rotation.x = swing * amp;
       rightLeg.rotation.x = -swing * amp;
       leftArm.rotation.x = -swing * amp * 0.7;
-      rightArm.rotation.x = pose.holdingStone ? -0.9 : swing * amp * 0.7;
+      rightArm.rotation.x = pose.heldItem ? -0.9 : swing * amp * 0.7;
 
       const crouchScaleY = pose.crouching ? 0.66 : 1;
       const bob = pose.moving ? Math.abs(Math.cos(pose.walkCycle)) * (pose.running ? 0.08 : 0.03) : 0;
@@ -282,18 +329,17 @@ export function createChildRig(
       bodyPivot.position.y = pose.jumpY + bob;
       bodyPivot.rotation.x = pose.running ? 0.18 : pose.crouching ? 0.22 : 0;
 
-      heldStone.visible = pose.holdingStone;
+      heldStone.visible = pose.heldItem === 'stone';
+      heldBone.visible = pose.heldItem === 'bone';
+      heldStick.visible = pose.heldItem === 'stick';
       (ring.material as THREE.MeshBasicMaterial).color.set(
-        pose.crouching ? '#4ade80' : '#38bdf8'
+        pose.crouching ? '#4ade80' : pose.sneaking ? '#fbbf24' : '#38bdf8'
       );
-      (ring.material as THREE.MeshBasicMaterial).opacity = pose.crouching ? 0.68 : 0.4;
+      (ring.material as THREE.MeshBasicMaterial).opacity = pose.crouching || pose.sneaking ? 0.68 : 0.4;
     },
   };
 }
 
-/**
- * Pais animáveis (caminham de verdade para fora da praça no Prólogo!).
- */
 export function createParentRig(variant: 'mom' | 'dad'): ParentRig {
   const root = new THREE.Group();
   const shirtColor = variant === 'mom' ? '#f59e0b' : '#0ea5e9';
@@ -405,7 +451,6 @@ export function createThiefRig(def: EnemyDef): EnemyRig {
   root.add(spotlight, spotTarget);
   spotlight.target = spotTarget;
 
-  // Cone visual no chão
   const coneShape = new THREE.Shape();
   coneShape.moveTo(0, 0);
   const segments = 22;
@@ -439,11 +484,9 @@ export function createThiefRig(def: EnemyDef): EnemyRig {
 
   return {
     root,
-    spotlight,
-    spotTarget,
     coneMesh,
     alertSprite,
-    setWalkCycle: (phase: number, alertState: 'none' | 'question' | 'exclaim') => {
+    setWalkCycle: (phase: number, alertState: EnemyAlertVisual) => {
       const s = Math.sin(phase) * 0.45;
       leftLeg.rotation.x = s;
       rightLeg.rotation.x = -s;
@@ -454,7 +497,7 @@ export function createThiefRig(def: EnemyDef): EnemyRig {
         coneMat.color.set('#fde047');
         coneMat.opacity = 0.23;
         spotlight.color.set('#ffe484');
-      } else if (alertState === 'question') {
+      } else if (alertState === 'question' || alertState === 'treat') {
         alertSprite.visible = true;
         alertMat.map = qTex;
         coneMat.color.set('#fb923c');
@@ -472,9 +515,173 @@ export function createThiefRig(def: EnemyDef): EnemyRig {
 }
 
 /**
- * Giroflex azul giratório — usado na saída norte E na torre da Delegacia.
- * `fog: false` garante visibilidade total mesmo com neblina noturna!
+ * Cachorro Louco 3D (Fase 2) — quadrúpede estilizado com pelos arrepiados,
+ * coleira vermelha, olhos amarelos brilhantes, rabo balançando e badge de osso (🦴).
  */
+export function createDogRig(def: EnemyDef): EnemyRig {
+  const root = new THREE.Group();
+  const s = def.scale ?? 1.25;
+  const bodyGroup = new THREE.Group();
+  bodyGroup.scale.setScalar(s);
+  root.add(bodyGroup);
+
+  const furMat = new THREE.MeshStandardMaterial({ color: '#2b2420', roughness: 0.92 });
+  const spikeMat = new THREE.MeshStandardMaterial({ color: '#473c35', roughness: 0.95 });
+  const collarMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.5 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: '#fde047', fog: false });
+
+  // Tronco
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.54, 1.18), furMat);
+  torso.position.set(0, 0.62, 0);
+  torso.castShadow = true;
+  bodyGroup.add(torso);
+
+  // Pelos arrepiados no dorso
+  [-0.32, 0, 0.32].forEach((sz) => {
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.28, 6), spikeMat);
+    spike.position.set(0, 0.98, sz);
+    bodyGroup.add(spike);
+  });
+
+  // 4 patas
+  const legGeo = new THREE.CapsuleGeometry(0.095, 0.32, 6, 8);
+  const legFL = new THREE.Mesh(legGeo, furMat);
+  legFL.position.set(-0.22, 0.28, 0.42);
+  const legFR = new THREE.Mesh(legGeo, furMat);
+  legFR.position.set(0.22, 0.28, 0.42);
+  const legBL = new THREE.Mesh(legGeo, furMat);
+  legBL.position.set(-0.22, 0.28, -0.42);
+  const legBR = new THREE.Mesh(legGeo, furMat);
+  legBR.position.set(0.22, 0.28, -0.42);
+  [legFL, legFR, legBL, legBR].forEach((l) => {
+    l.castShadow = true;
+    bodyGroup.add(l);
+  });
+
+  // Coleira vermelha arrebentada
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.05, 8, 14), collarMat);
+  collar.position.set(0, 0.72, 0.54);
+  bodyGroup.add(collar);
+
+  // Cabeça + focinho + orelhas pontudas + olhos brilhantes
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.82, 0.72);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.44, 0.48), furMat);
+  head.castShadow = true;
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.34), spikeMat);
+  snout.position.set(0, -0.06, 0.32);
+  const earGeo = new THREE.ConeGeometry(0.11, 0.28, 5);
+  const earL = new THREE.Mesh(earGeo, furMat);
+  earL.position.set(-0.18, 0.3, -0.04);
+  earL.rotation.z = 0.2;
+  const earR = new THREE.Mesh(earGeo, furMat);
+  earR.position.set(0.18, 0.3, -0.04);
+  earR.rotation.z = -0.2;
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), eyeMat);
+  eyeL.position.set(-0.14, 0.06, 0.24);
+  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), eyeMat);
+  eyeR.position.set(0.14, 0.06, 0.24);
+  headGroup.add(head, snout, earL, earR, eyeL, eyeR);
+  bodyGroup.add(headGroup);
+
+  const eyeGlow = new THREE.PointLight('#fbbf24', 10, 6.5, 1.5);
+  eyeGlow.position.set(0, 0.9, 1.15);
+  bodyGroup.add(eyeGlow);
+
+  // Rabo
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.46, 6), furMat);
+  tail.position.set(0, 0.84, -0.72);
+  tail.rotation.x = -0.65;
+  bodyGroup.add(tail);
+
+  // Cone visual de visão/faro no chão
+  const coneShape = new THREE.Shape();
+  coneShape.moveTo(0, 0);
+  const segments = 22;
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const angle = -def.visionHalfAngleRad + t * def.visionHalfAngleRad * 2;
+    coneShape.lineTo(Math.sin(angle) * def.visionRange, Math.cos(angle) * def.visionRange);
+  }
+  coneShape.lineTo(0, 0);
+  const coneGeo = new THREE.ShapeGeometry(coneShape);
+  coneGeo.rotateX(Math.PI * 0.5);
+  const coneMat = new THREE.MeshBasicMaterial({
+    color: '#fb923c',
+    transparent: true,
+    opacity: 0.22,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const coneMesh = new THREE.Mesh(coneGeo, coneMat);
+  coneMesh.position.y = 0.045;
+  root.add(coneMesh);
+
+  // Anel sutil de audição ao redor do cachorro
+  const hearRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.15, 1.28, 30),
+    new THREE.MeshBasicMaterial({
+      color: '#fbbf24',
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  hearRing.rotation.x = -Math.PI * 0.5;
+  hearRing.position.y = 0.035;
+  root.add(hearRing);
+
+  // Sprites flutuantes ?, ! e 🦴
+  const qTex = makeBadgeSpriteTexture('?', '#f59e0b', '#0f172a');
+  const eTex = makeBadgeSpriteTexture('!', '#ef4444', '#ffffff');
+  const tTex = makeBadgeSpriteTexture('🦴', '#fef3c7', '#78350f');
+  const alertMat = new THREE.SpriteMaterial({ map: qTex, transparent: true, depthTest: false });
+  const alertSprite = new THREE.Sprite(alertMat);
+  alertSprite.position.set(0, 2.25, 0);
+  alertSprite.scale.set(0.95, 0.95, 1);
+  alertSprite.visible = false;
+  root.add(alertSprite);
+
+  return {
+    root,
+    coneMesh,
+    alertSprite,
+    setWalkCycle: (phase: number, alertState: EnemyAlertVisual) => {
+      const a = Math.sin(phase) * 0.6;
+      legFL.rotation.x = a;
+      legBR.rotation.x = a;
+      legFR.rotation.x = -a;
+      legBL.rotation.x = -a;
+      tail.rotation.z = Math.sin(phase * (alertState === 'treat' ? 3.2 : 1.4)) * 0.5;
+      headGroup.rotation.x = alertState === 'treat' ? 0.45 : 0;
+
+      if (alertState === 'none') {
+        alertSprite.visible = false;
+        coneMat.color.set('#fb923c');
+        coneMat.opacity = 0.22;
+        coneMesh.visible = true;
+      } else if (alertState === 'question') {
+        alertSprite.visible = true;
+        alertMat.map = qTex;
+        coneMat.color.set('#f59e0b');
+        coneMat.opacity = 0.3;
+        coneMesh.visible = true;
+      } else if (alertState === 'treat') {
+        alertSprite.visible = true;
+        alertMat.map = tTex;
+        coneMesh.visible = false;
+      } else {
+        alertSprite.visible = true;
+        alertMat.map = eTex;
+        coneMat.color.set('#ef4444');
+        coneMat.opacity = 0.4;
+        coneMesh.visible = true;
+      }
+    },
+  };
+}
+
 export function createBeaconSiren(scale = 1): {
   group: THREE.Group;
   rotator: THREE.Group;
@@ -561,7 +768,6 @@ export function createObstacleMesh(obs: ObstacleDef): THREE.Object3D {
       awning.castShadow = true;
       group.add(awning);
 
-      // Portas de aço fechadas
       const shutter = new THREE.Mesh(
         new THREE.PlaneGeometry(3.2, 2.5),
         new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.5, roughness: 0.6 })
@@ -609,6 +815,84 @@ export function createObstacleMesh(obs: ObstacleDef): THREE.Object3D {
       cap.position.y = obs.height + 0.04;
       cap.castShadow = true;
       group.add(wall, cap);
+      break;
+    }
+
+    case 'doghouse': {
+      const base = new THREE.Mesh(
+        new THREE.BoxGeometry(obs.w - 0.25, obs.height * 0.65, obs.d - 0.2),
+        new THREE.MeshStandardMaterial({ color: obs.color ?? '#92400e', roughness: 0.88 })
+      );
+      base.position.y = obs.height * 0.325;
+      base.castShadow = true;
+      base.receiveShadow = true;
+
+      const roof = new THREE.Mesh(
+        new THREE.ConeGeometry(Math.max(obs.w, obs.d) * 0.72, obs.height * 0.58, 4),
+        new THREE.MeshStandardMaterial({ color: obs.accentColor ?? '#7f1d1d', roughness: 0.78 })
+      );
+      roof.position.y = obs.height * 0.86;
+      roof.rotation.y = Math.PI * 0.25;
+      roof.castShadow = true;
+
+      const door = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.95, 1.05),
+        new THREE.MeshBasicMaterial({ color: '#090d16' })
+      );
+      door.position.set(obs.w * 0.5 - 0.1, 0.55, 0);
+      door.rotation.y = Math.PI * 0.5;
+
+      const bowl = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.34, 0.16, 12),
+        new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.4 })
+      );
+      bowl.position.set(obs.w * 0.5 + 0.35, 0.08, 0.4);
+      group.add(base, roof, door, bowl);
+      break;
+    }
+
+    case 'lowFence': {
+      const woodMat = new THREE.MeshStandardMaterial({ color: obs.color ?? '#854d0e', roughness: 0.88 });
+      const rail1 = new THREE.Mesh(new THREE.BoxGeometry(obs.w, 0.12, 0.1), woodMat);
+      rail1.position.y = obs.height * 0.72;
+      const rail2 = new THREE.Mesh(new THREE.BoxGeometry(obs.w, 0.12, 0.1), woodMat);
+      rail2.position.y = obs.height * 0.34;
+      group.add(rail1, rail2);
+
+      const posts = Math.max(3, Math.round(obs.w / 0.95));
+      const postGeo = new THREE.BoxGeometry(0.16, obs.height, 0.14);
+      for (let i = 0; i < posts; i++) {
+        const t = i / (posts - 1) - 0.5;
+        const p = new THREE.Mesh(postGeo, woodMat);
+        p.position.set(t * (obs.w - 0.2), obs.height * 0.5, 0);
+        p.castShadow = true;
+        group.add(p);
+      }
+      // Faixa sutil amarela no topo indicando que dá para PULAR
+      const topMark = new THREE.Mesh(
+        new THREE.BoxGeometry(obs.w, 0.05, 0.14),
+        new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.55 })
+      );
+      topMark.position.y = obs.height + 0.02;
+      group.add(topMark);
+      break;
+    }
+
+    case 'log': {
+      const barkMat = new THREE.MeshStandardMaterial({ color: obs.color ?? '#6b4226', roughness: 0.95 });
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.38, obs.w, 12), barkMat);
+      cyl.rotation.z = Math.PI * 0.5;
+      cyl.position.y = 0.36;
+      cyl.castShadow = true;
+      cyl.receiveShadow = true;
+      const ringMat = new THREE.MeshStandardMaterial({ color: '#d6b180', roughness: 0.9 });
+      [-obs.w * 0.5, obs.w * 0.5].forEach((ex) => {
+        const cap = new THREE.Mesh(new THREE.CircleGeometry(0.34, 12), ringMat);
+        cap.position.set(ex, 0.36, 0);
+        cap.rotation.y = ex > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+        group.add(cap);
+      });
+      group.add(cyl);
       break;
     }
 
@@ -683,7 +967,6 @@ export function createObstacleMesh(obs: ObstacleDef): THREE.Object3D {
       cabin.position.set(0, 1.12, -chassisD * 0.05);
       cabin.castShadow = true;
 
-      // Faróis e lanternas traseiras
       const hlMat = new THREE.MeshBasicMaterial({ color: '#fef9c3' });
       const tlMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
       [-chassisW * 0.32, chassisW * 0.32].forEach((lx) => {
@@ -950,6 +1233,68 @@ export function createObstacleMesh(obs: ObstacleDef): THREE.Object3D {
   return group;
 }
 
+export function createHazardMesh(hazard: GroundHazardDef): THREE.Group {
+  const group = new THREE.Group();
+  group.position.set(hazard.x, 0.025, hazard.z);
+
+  if (hazard.kind === 'leaves') {
+    const base = new THREE.Mesh(
+      new THREE.CircleGeometry(hazard.radius, 18),
+      new THREE.MeshBasicMaterial({
+        color: '#92400e',
+        transparent: true,
+        opacity: 0.36,
+      })
+    );
+    base.rotation.x = -Math.PI * 0.5;
+    group.add(base);
+
+    const colors = ['#b45309', '#d97706', '#9a3412', '#a16207'];
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2 + (i % 3) * 0.4;
+      const dist = ((i * 37) % 100) / 100 * (hazard.radius * 0.85);
+      const leaf = new THREE.Mesh(
+        new THREE.CircleGeometry(0.24 + (i % 3) * 0.07, 5),
+        new THREE.MeshStandardMaterial({ color: colors[i % colors.length], roughness: 0.9 })
+      );
+      leaf.rotation.x = -Math.PI * 0.5;
+      leaf.rotation.z = ang;
+      leaf.position.set(Math.cos(ang) * dist, 0.02 + (i % 4) * 0.01, Math.sin(ang) * dist);
+      group.add(leaf);
+    }
+  } else {
+    const puddle = new THREE.Mesh(
+      new THREE.CircleGeometry(hazard.radius, 20),
+      new THREE.MeshStandardMaterial({
+        color: '#1d4ed8',
+        emissive: '#0c4a6e',
+        emissiveIntensity: 0.35,
+        roughness: 0.12,
+        metalness: 0.5,
+        transparent: true,
+        opacity: 0.78,
+      })
+    );
+    puddle.rotation.x = -Math.PI * 0.5;
+    puddle.scale.set(1.08, 0.88, 1);
+    const rim = new THREE.Mesh(
+      new THREE.RingGeometry(hazard.radius * 0.86, hazard.radius * 0.98, 22),
+      new THREE.MeshBasicMaterial({
+        color: '#7dd3fc',
+        transparent: true,
+        opacity: 0.35,
+        side: THREE.DoubleSide,
+      })
+    );
+    rim.rotation.x = -Math.PI * 0.5;
+    rim.scale.set(1.08, 0.88, 1);
+    rim.position.y = 0.01;
+    group.add(puddle, rim);
+  }
+
+  return group;
+}
+
 export function createSignMesh(text: string, color: string): THREE.Group {
   const group = new THREE.Group();
   const pole = new THREE.Mesh(
@@ -959,14 +1304,17 @@ export function createSignMesh(text: string, color: string): THREE.Group {
   pole.position.y = 1.1;
   pole.castShadow = true;
 
+  const isWide = text.length > 5;
   const tex = makeTextTexture(text, {
     bg: color,
     fg: '#ffffff',
     border: '#fefce8',
-    fontSize: text.length > 5 ? 46 : 64,
+    width: isWide ? 340 : 256,
+    height: 128,
+    fontSize: isWide ? 48 : 64,
   });
   const board = new THREE.Mesh(
-    new THREE.BoxGeometry(1.75, 0.88, 0.1),
+    new THREE.BoxGeometry(isWide ? 2.2 : 1.75, 0.88, 0.1),
     [
       new THREE.MeshStandardMaterial({ color }),
       new THREE.MeshStandardMaterial({ color }),
@@ -983,34 +1331,52 @@ export function createSignMesh(text: string, color: string): THREE.Group {
   return group;
 }
 
-export function createStoneMesh(): { group: THREE.Group; ring: THREE.Mesh; rock: THREE.Mesh } {
+export function createThrowablePickupMesh(kind: ThrowableKind): {
+  group: THREE.Group;
+  ring: THREE.Mesh;
+  item: THREE.Object3D;
+} {
   const group = new THREE.Group();
-  const rock = new THREE.Mesh(
-    new THREE.DodecahedronGeometry(0.28, 0),
-    new THREE.MeshStandardMaterial({
-      color: '#e2e8f0',
-      emissive: '#38bdf8',
-      emissiveIntensity: 0.42,
-      roughness: 0.5,
-    })
-  );
-  rock.position.y = 0.28;
-  rock.castShadow = true;
+  let item: THREE.Object3D;
+  let ringColor = '#38bdf8';
+
+  if (kind === 'bone') {
+    item = buildBoneMesh(1.3);
+    item.position.y = 0.28;
+    ringColor = '#fbbf24';
+  } else if (kind === 'stick') {
+    item = buildStickMesh(1.3);
+    item.position.y = 0.28;
+    ringColor = '#f59e0b';
+  } else {
+    const rock = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.28, 0),
+      new THREE.MeshStandardMaterial({
+        color: '#e2e8f0',
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.42,
+        roughness: 0.5,
+      })
+    );
+    rock.position.y = 0.28;
+    rock.castShadow = true;
+    item = rock;
+  }
 
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.38, 0.54, 24),
+    new THREE.RingGeometry(0.4, 0.56, 24),
     new THREE.MeshBasicMaterial({
-      color: '#38bdf8',
+      color: ringColor,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.82,
       side: THREE.DoubleSide,
     })
   );
   ring.rotation.x = -Math.PI * 0.5;
   ring.position.y = 0.04;
 
-  group.add(rock, ring);
-  return { group, ring, rock };
+  group.add(item, ring);
+  return { group, ring, item };
 }
 
 export function createPoliceBeaconTower(): {
@@ -1041,7 +1407,6 @@ export function createPoliceBeaconTower(): {
   sign.position.set(0, 7.0, 3.05);
   group.add(sign);
 
-  // Giroflex gigante no topo da Delegacia (sem neblina para brilhar ao longe!)
   const siren = createBeaconSiren(1.55);
   siren.group.position.y = 9.35;
   group.add(siren.group);
