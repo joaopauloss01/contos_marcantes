@@ -46,6 +46,10 @@ self.addEventListener('activate', (event) => {
       for (const req of await cache.keys()) {
         if (!valid.has(req.url)) await cache.delete(req);
       }
+      // Caches da primeira versão do aplicativo (contos-marcantes-v1)
+      for (const name of await caches.keys()) {
+        if (name !== CACHE) await caches.delete(name);
+      }
       await self.clients.claim();
     })()
   );

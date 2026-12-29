@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { EnemyDef, InteractableDef, ObstacleDef, SoundWave } from '../core/types';
 import { createDogRig, createThiefRig, makeBadgeSpriteTexture, type EnemyAlertVisual, type EnemyRig } from './modelFactory';
+import { isLiteMode } from './graphicsConfig';
 
 /** Modelos das Fases 3 e 4: van, vultos, Lobo, riacho, ponte, bicicleta e muro com eco. */
 
@@ -48,6 +49,7 @@ export function createSenses(
 ): Required<Pick<EnemyRig, 'coneMesh' | 'alertSprite' | 'setSearching'>> & {
   setAlert: (state: EnemyAlertVisual) => void;
 } {
+  const lite = isLiteMode();
   const spotlight = new THREE.SpotLight(opts.color, opts.intensity, def.visionRange + 3, Math.min(1.2, def.visionHalfAngleRad + 0.08), 0.55, 1.15);
   spotlight.position.set(0, opts.lightY, opts.lightZ);
   const spotTarget = new THREE.Object3D();
@@ -55,12 +57,12 @@ export function createSenses(
   spotlight.target = spotTarget;
 
   // Setor de círculo no plano do chão, com o centro apontando para +Z
-  const coneGeo = new THREE.CircleGeometry(def.visionRange, 28, Math.PI * 0.5 - def.visionHalfAngleRad, def.visionHalfAngleRad * 2);
+  const coneGeo = new THREE.CircleGeometry(def.visionRange, lite ? 18 : 28, Math.PI * 0.5 - def.visionHalfAngleRad, def.visionHalfAngleRad * 2);
   coneGeo.rotateX(Math.PI * 0.5);
   const coneMat = new THREE.MeshBasicMaterial({
     color: opts.color,
     transparent: true,
-    opacity: opts.coneOpacity,
+    opacity: lite ? Math.min(0.42, opts.coneOpacity + 0.08) : opts.coneOpacity,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -73,7 +75,12 @@ export function createSenses(
   const alertSprite = new THREE.Sprite(alertMat);
   alertSprite.position.set(0, opts.alertY, 0);
   alertSprite.visible = false;
-  root.add(spotlight, spotTarget, coneMesh, alertSprite);
+
+  if (lite) {
+    root.add(coneMesh, alertSprite);
+  } else {
+    root.add(spotlight, spotTarget, coneMesh, alertSprite);
+  }
 
   return {
     coneMesh,

@@ -210,6 +210,12 @@ export class GameEngine {
     else soundFX.playClick();
   }
 
+  public applyGraphicsMode(): void {
+    this.sceneManager.applyGraphicsMode();
+    this.loadLevelInternal(this.level, this.screen === 'title');
+    this.emit();
+  }
+
   public toggleCrouch(): void {
     if (this.screen !== 'playing') return;
     soundFX.unlock();
