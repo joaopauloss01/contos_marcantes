@@ -159,12 +159,9 @@ Use o mesmo prompt da seção 1, trocando a lista por esta. A Policial Helena é
 
 ## 5. Gravar os Áudios que Faltam com o Gemini
 
-Com a chave em `GEMINI_RAW_API_KEY` e o `ffmpeg` instalado:
+O jogo usa as vozes do **Gemini 3.8**: `pt-br-storyteller-9` (Narrador), `pt-br-concierge-4` (Léo/Lia), `pt-br-storyteller-6` (Pais) e `pt-br-tutor-12` (Palavra e Policial Helena).
 
-```bash
-npm install
-npm run voices:generate -- --fallback-only
-```
-
-- O comando grava só o que falta e atualiza o `manifest.json`. Se a cota do dia acabar, rode de novo no dia seguinte.
-- Use sempre `--fallback-only`: são as vozes da Fase 2. Sem essa opção, o comando tenta primeiro o Gemini 3.8, que tem outras vozes, e troca no meio quando a cota acaba.
+- A cota grátis é de poucas requisições por dia. Por isso, junte várias falas do mesmo personagem em uma requisição, com pausa longa entre elas, e corte nos silêncios.
+- Não use `--fallback-only`: essa opção grava com outras vozes.
+- Confira cada arquivo cortado: a fala tem de ser a da lista, inteira.
+- No fim, atualize `public/audio/pt-br/manifest.json`.

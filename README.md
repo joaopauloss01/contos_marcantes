@@ -47,6 +47,6 @@ Publicado como **Workers Static Assets** com CI/CD automático via **Cloudflare 
 - [x] **Etapa 3 (em andamento):** **Fase 2 (O Cachorro Louco)** com armadilhas sonoras (folhas secas e poças), cercas baixas/tronco puláveis, ossos/gravetos, IA caçadora, **Diário multi-página** e **Joystick Analógico 360° multitouch para celular**.
 - [x] **Fase 3 (Os Sequestradores)** e **Fase 4 (O Lobo Mau)**, com as habilidades *Assobiar* (`V`), *Imitar* (`G`) e *Bater* (`X`).
 - [x] **Fases 5 a 11** e **Epílogo na Delegacia** (`src/ui/epilogue.ts`). O efeito de *Assobiar*, *Imitar* e *Bater* fica nos dados de cada fase (`SkillEffect` em `src/core/types.ts`).
-- [x] **42 áudios** do Prólogo e das Fases 1 e 2.
-- [ ] **Falta:** gravar os 67 áudios das Fases 3 a 11 e do Epílogo com `npm run voices:generate -- --fallback-only` ([lista](docs/04_lista_audios_e_prompt_tts.md)) e testar a dificuldade com crianças.
+- [x] **68 de 109 áudios**, com o Prólogo, as Fases 1 e 2 e o Epílogo completos.
+- [ ] **Falta:** gravar 6 falas das Fases 6 a 9 e 35 palavras ([lista](docs/04_lista_audios_e_prompt_tts.md)) e testar a dificuldade com crianças.
 - [ ] **Etapa 4:** Modelos 3D opcionais no Blender (`.glb`), vozes MP3 naturais e polimento visual.
