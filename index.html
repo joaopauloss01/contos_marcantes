@@ -7,10 +7,18 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <title>Contos Marcantes — O Caminho de Volta</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#0c1626" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Contos Marcantes" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link
       rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1626'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%2338bdf8'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23e0f2fe'/%3E%3C/svg%3E"
+      type="image/png"
+      sizes="192x192"
+      href="/icons/icon-192.png"
     />
     <meta
       name="description"
@@ -82,8 +90,25 @@
 
           <label class="voice-opt-row">
             <input id="chk-browser-voice" type="checkbox" />
-            <span>Voz temporária do navegador (desligada por padrão — aguardando áudios MP3)</span>
+            <span>Voz temporária do navegador (desligada por padrão — áudios MP3 ativos)</span>
           </label>
+          <label class="voice-opt-row">
+            <input id="chk-lite-gfx" type="checkbox" />
+            <span>⚡ Modo Leve (mais rápido e fluido no celular)</span>
+          </label>
+
+          <div class="mobile-utility-row">
+            <button type="button" id="btn-install-pwa" class="btn-utility">
+              <span>📲 Instalar no celular</span>
+            </button>
+            <button type="button" id="btn-fullscreen-title" class="btn-utility">
+              <span>⛶ Tela cheia / Deitar</span>
+            </button>
+          </div>
+          <div id="pwa-install-tip" class="pwa-install-tip hidden" role="status">
+            <span id="pwa-install-tip-text"></span>
+            <button type="button" id="btn-close-pwa-tip" class="pwa-tip-close" aria-label="Fechar dica">✕</button>
+          </div>
 
           <div class="title-actions-main">
             <button type="button" id="btn-start-prologue" class="btn-primary">
@@ -134,6 +159,7 @@
               <span class="beacon-mini" aria-hidden="true"></span>
               <span id="hud-progress-label">Fase 1 / 11</span>
             </div>
+            <button type="button" id="btn-fullscreen" class="hud-icon-btn" title="Tela cheia / Girar">⛶</button>
             <button type="button" id="btn-restart" class="hud-icon-btn" title="Reiniciar fase (R)">↺</button>
             <button type="button" id="btn-open-diary-hud" class="hud-icon-btn" title="Abrir Diário de Coragem">📓</button>
             <button type="button" id="btn-menu" class="hud-icon-btn" title="Voltar ao menu">🏠</button>

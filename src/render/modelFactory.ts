@@ -10,6 +10,7 @@ import type {
 import { BACKPACK_HEX } from '../core/types';
 import { createLateHazard, createLateObstacle } from './phase05_11_models';
 import { createPhaseObstacle } from './phase03_04_models';
+import { isLiteMode } from './graphicsConfig';
 
 /**
  * Fábrica Modular de Modelos 3D (Greyboxing Estilizado — Rua, Praça e Terreno do Cão).
@@ -450,14 +451,17 @@ export function createThiefRig(def: EnemyDef): EnemyRig {
 
   root.add(leftLeg, rightLeg, torso, sack, head, beanie, flashlight, lens);
 
+  const lite = isLiteMode();
   const spotlight = new THREE.SpotLight('#ffe484', 58, def.visionRange + 3.0, def.visionHalfAngleRad + 0.08, 0.55, 1.15);
   spotlight.position.set(0.38, 1.18, 0.45);
-  spotlight.castShadow = true;
-  spotlight.shadow.mapSize.set(512, 512);
-  const spotTarget = new THREE.Object3D();
-  spotTarget.position.set(0, 0, def.visionRange);
-  root.add(spotlight, spotTarget);
-  spotlight.target = spotTarget;
+  if (!lite) {
+    spotlight.castShadow = true;
+    spotlight.shadow.mapSize.set(512, 512);
+    const spotTarget = new THREE.Object3D();
+    spotTarget.position.set(0, 0, def.visionRange);
+    root.add(spotlight, spotTarget);
+    spotlight.target = spotTarget;
+  }
 
   const coneShape = new THREE.Shape();
   coneShape.moveTo(0, 0);
@@ -473,7 +477,7 @@ export function createThiefRig(def: EnemyDef): EnemyRig {
   const coneMat = new THREE.MeshBasicMaterial({
     color: '#fde047',
     transparent: true,
-    opacity: 0.24,
+    opacity: lite ? 0.32 : 0.24,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -592,9 +596,11 @@ export function createDogRig(def: EnemyDef): EnemyRig {
   headGroup.add(head, snout, earL, earR, eyeL, eyeR);
   bodyGroup.add(headGroup);
 
-  const eyeGlow = new THREE.PointLight('#fbbf24', 10, 6.5, 1.5);
-  eyeGlow.position.set(0, 0.9, 1.15);
-  bodyGroup.add(eyeGlow);
+  if (!isLiteMode()) {
+    const eyeGlow = new THREE.PointLight('#fbbf24', 10, 6.5, 1.5);
+    eyeGlow.position.set(0, 0.9, 1.15);
+    bodyGroup.add(eyeGlow);
+  }
 
   // Rabo
   const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.46, 6), furMat);
