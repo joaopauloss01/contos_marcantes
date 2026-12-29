@@ -110,6 +110,8 @@ export const PHASE_02_MAD_DOG: LevelDef = {
   introBannerWordKey: 'cao',
   hintText: 'Use SI-LÊN-CIO (Q), PU-LE folhas/poças/cerca e jogue o OS-SO longe!',
   caughtHint: 'Opa! O cachorro te ouviu ou te viu! Mantenha a CAL-MA, use SI-LÊN-CIO, PU-LE as folhas e jogue o OS-SO longe.',
+  caughtTitle: 'Opa! O cachorro te alcançou!',
+  caughtEmoji: '🐕😮',
   showBeacon: true,
   beaconZ: -46,
   diaryEntry: {

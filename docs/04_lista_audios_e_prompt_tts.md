@@ -69,3 +69,88 @@ Lista completa (42 áudios — Prólogo, Fase 1 e Fase 2):
 ## 2. Onde Colocar os Arquivos
 1. **No repositório:** copie os `.mp3` para `public/audio/pt-br/` e adicione os nomes em `public/audio/pt-br/manifest.json`.
 2. **Ou no Google Drive:** suba uma pasta `audio_pt_br` dentro de `contos_marcantes/` e me avise aqui no chat que eu baixo, integro no repositório, atualizo o `manifest.json` e publico no Cloudflare!
+
+---
+
+## 3. Áudios Novos das Fases 3 e 4
+
+Use o mesmo prompt da seção 1, trocando a lista por esta:
+
+```text
+43. phase03_intro.mp3 | Léo/Lia | "Melhor não ficar no meio da rua! Esses estranhos não parecem confiáveis!"
+44. phase03_caught.mp3 | Narrador | "Opa! Os estranhos te viram! Fique na calçada e abaixe atrás de um carro. Vamos tentar de novo com calma!"
+45. phase03_victory.mp3 | Narrador | "Muito bem! Você ficou longe dos estranhos e ganhou uma figurinha no Diário de Coragem!"
+46. phase04_intro.mp3 | Léo/Lia | "Auuu! É o Lobo Mau, bem em frente à ponte! Preciso pensar no caminho mais esperto!"
+47. phase04_caught.mp3 | Narrador | "Opa! O Lobo te achou! Primeiro chame o Lobo para longe da ponte. Vamos tentar de novo com calma!"
+48. phase04_victory.mp3 | Narrador | "Muito bem! Você enganou o Lobo Mau e ganhou uma figurinha no Diário de Coragem!"
+49. word_rua.mp3 | Palavra | "Rua."
+50. word_ajuda.mp3 | Palavra | "Ajuda."
+51. word_eco.mp3 | Palavra | "Eco."
+52. word_sirene.mp3 | Palavra | "Sirene."
+53. word_alarme.mp3 | Palavra | "Alarme."
+54. word_imitar.mp3 | Palavra | "Imitar."
+55. word_bater.mp3 | Palavra | "Bater."
+56. word_assobiar.mp3 | Palavra | "Assobiar."
+57. word_lobo.mp3 | Palavra | "Lobo."
+58. word_mato.mp3 | Palavra | "Mato."
+59. word_ponte.mp3 | Palavra | "Ponte."
+60. word_sino.mp3 | Palavra | "Sino."
+61. word_tronco.mp3 | Palavra | "Tronco."
+```
+
+---
+
+## 4. Áudios Novos das Fases 5 a 11 e do Epílogo
+
+Use o mesmo prompt da seção 1, trocando a lista por esta. A Policial Helena é uma voz nova.
+
+```text
+62. phase05_intro.mp3 | Léo/Lia | "Que túnel escuro! Tem um Rato Gigante lá na frente. Do que será que os ratos têm medo?"
+63. phase05_caught.mp3 | Narrador | "Opa! O Rato Gigante te achou! Quando ele chegar perto, imite um gato. Vamos tentar de novo com calma!"
+64. phase05_victory.mp3 | Narrador | "Muito bem! Você miou com coragem, o Rato Gigante fugiu e você ganhou uma figurinha no Diário de Coragem!"
+65. phase06_intro.mp3 | Léo/Lia | "É o Monstro do Saco! Quando a orelha acender, eu viro estátua!"
+66. phase06_caught.mp3 | Narrador | "Opa! O Monstro do Saco te ouviu! Quando a orelha acender, fique bem quietinho. Vamos tentar de novo com calma!"
+67. phase06_victory.mp3 | Narrador | "Muito bem! Você esperou a hora certa e ganhou uma figurinha no Diário de Coragem!"
+68. phase07_intro.mp3 | Léo/Lia | "É o Chupa-Cabra da história do vovô! Dizem que ele odeia luz forte..."
+69. phase07_caught.mp3 | Narrador | "Opa! O Chupa-Cabra te achou! Faça um som longe do poste e depois acenda a luz. Vamos tentar de novo com calma!"
+70. phase07_victory.mp3 | Narrador | "Muito bem! Você acendeu a luz e ganhou uma figurinha no Diário de Coragem!"
+71. phase08_intro.mp3 | Léo/Lia | "Um estranho está oferecendo doces. Eu digo não! Vou passar abaixado, sem tocar em nada!"
+72. phase08_caught.mp3 | Narrador | "Opa! O estranho te viu! Não toque nos doces e passe por baixo das lonas. Vamos tentar de novo com calma!"
+73. phase08_victory.mp3 | Narrador | "Muito bem! Você disse não ao estranho e ganhou uma figurinha no Diário de Coragem!"
+74. phase09_intro.mp3 | Léo/Lia | "Uma Bolha gigante está tapando o portão! Ela é lenta e segue todo barulho. E se eu usar a água gelada?"
+75. phase09_caught.mp3 | Narrador | "Opa! A Bolha te lambuzou! Leve a Bolha até a água gelada. Vamos tentar de novo com calma!"
+76. phase09_victory.mp3 | Narrador | "Muito bem! Você congelou a Bolha e ganhou uma figurinha no Diário de Coragem!"
+77. phase10_intro.mp3 | Léo/Lia | "A luz da Delegacia está pertinho! Se eu apagar as três velas, a magia do Feiticeiro acaba!"
+78. phase10_caught.mp3 | Narrador | "Opa! O Feiticeiro te viu! Abaixe atrás das estátuas e distraia os corvos. Vamos tentar de novo com calma!"
+79. phase10_victory.mp3 | Narrador | "Muito bem! Você apagou as velas e ganhou uma figurinha no Diário de Coragem!"
+80. phase11_intro.mp3 | Léo/Lia | "A Delegacia está logo ali! Mas tem um disco voador no céu! Vou usar tudo o que aprendi!"
+81. phase11_caught.mp3 | Narrador | "Opa! O feixe verde te achou! Abaixe em um abrigo e use a sirene. Vamos tentar de novo com calma!"
+82. phase11_victory.mp3 | Narrador | "Você conseguiu! Usou tudo o que aprendeu e chegou à Delegacia! Vamos entrar!"
+83. epilogue_welcome.mp3 | Policial Helena | "Que bom que você chegou aqui! Você teve muita coragem! Tome um cobertor quentinho e um copo de água."
+84. epilogue_call.mp3 | Policial Helena | "Vamos ligar para casa? Toque nos cartões da mamãe e do papai."
+85. epilogue_dial.mp3 | Policial Helena | "Agora aperte os números do telefone, na ordem."
+86. epilogue_reunion.mp3 | Pais | "Meu amor! Que bom te abraçar! Você foi incrível!"
+87. epilogue_ending.mp3 | Narrador | "Quando temos calma, pensamos direito e pedimos ajuda, encontramos o caminho de volta para casa."
+88. word_rato.mp3 | Palavra | "Rato."
+89. word_gato.mp3 | Palavra | "Gato."
+90. word_miau.mp3 | Palavra | "Miau."
+91. word_agua.mp3 | Palavra | "Água."
+92. word_lata.mp3 | Palavra | "Lata."
+93. word_saco.mp3 | Palavra | "Saco."
+94. word_ouvir.mp3 | Palavra | "Ouvir."
+95. word_parar.mp3 | Palavra | "Parar."
+96. word_porta.mp3 | Palavra | "Porta."
+97. word_som.mp3 | Palavra | "Som."
+98. word_nao.mp3 | Palavra | "Não."
+99. word_fugir.mp3 | Palavra | "Fugir."
+100. word_bolha.mp3 | Palavra | "Bolha."
+101. word_frio.mp3 | Palavra | "Frio."
+102. word_magia.mp3 | Palavra | "Magia."
+103. word_vela.mp3 | Palavra | "Vela."
+104. word_fogo.mp3 | Palavra | "Fogo."
+105. word_abrir.mp3 | Palavra | "Abrir."
+106. word_ceu.mp3 | Palavra | "Céu."
+107. word_coragem.mp3 | Palavra | "Coragem."
+108. word_casa.mp3 | Palavra | "Casa."
+109. word_telefone.mp3 | Palavra | "Telefone."
+```

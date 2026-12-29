@@ -3,6 +3,7 @@ import type {
   BackpackColor,
   EnemyRuntime,
   LevelDef,
+  Rect2D,
   ProtagonistId,
   SoundWave,
   ThrowableKind,
@@ -12,19 +13,19 @@ import type {
 import {
   createBeaconSiren,
   createChildRig,
-  createDogRig,
   createHazardMesh,
   createObstacleMesh,
   createParentRig,
   createPoliceBeaconTower,
   createSignMesh,
   createThrowablePickupMesh,
-  createThiefRig,
   type CharacterRig,
   type EnemyAlertVisual,
   type EnemyRig,
   type ParentRig,
 } from './modelFactory';
+import { createEnemyRig, createPhaseProp, FloatingLabels, type PhaseProp } from './phase03_04_models';
+import { createLateEnemyRig, createLateGround, createLateProp } from './phase05_11_models';
 
 export interface ParentAnimState {
   id: 'mom' | 'dad';
@@ -60,6 +61,13 @@ export class SceneManager {
   private childRig: CharacterRig | null = null;
   private parentRigs = new Map<string, ParentRig>();
   private enemyRigs = new Map<string, EnemyRig>();
+  private phaseProps = new Map<string, PhaseProp>();
+  private obstacleMeshes = new Map<string, THREE.Object3D>();
+  /** Obstáculos empurrados, deslizando até o novo lugar. */
+  private movingObstacles = new Map<string, Rect2D>();
+  private propActiveUntil = new Map<string, number>();
+  private lastTime = 0;
+  private floatingLabels: FloatingLabels;
   private pickupVisuals = new Map<string, PickupVisual>();
   private hideSpotRing: THREE.Mesh | null = null;
   private exitGateMesh: THREE.Mesh | null = null;
@@ -132,6 +140,7 @@ export class SceneManager {
     this.scene.add(this.dirLight);
 
     this.scene.add(this.levelGroup, this.fxGroup);
+    this.floatingLabels = new FloatingLabels(this.fxGroup);
 
     this.thrownMesh = new THREE.Mesh(
       new THREE.DodecahedronGeometry(0.24, 0),
@@ -220,6 +229,10 @@ export class SceneManager {
     this.parentRigs.clear();
     this.enemyRigs.clear();
     this.pickupVisuals.clear();
+    this.phaseProps.clear();
+    this.propActiveUntil.clear();
+    this.obstacleMeshes.clear();
+    this.movingObstacles.clear();
     this.flickerLights = [];
     this.hideSpotRing = null;
     this.exitGateMesh = null;
@@ -296,6 +309,8 @@ export class SceneManager {
       dirt.position.set(0, 0.014, midZ);
       dirt.receiveShadow = true;
       this.levelGroup.add(dirt);
+    } else if (level.groundStyle !== 'park') {
+      this.levelGroup.add(createLateGround(level, groundW, groundD, midZ));
     } else {
       const grass = new THREE.Mesh(
         new THREE.PlaneGeometry(groundW, groundD),
@@ -325,7 +340,9 @@ export class SceneManager {
 
     // Obstáculos greybox
     for (const obs of level.obstacles) {
-      this.levelGroup.add(createObstacleMesh(obs));
+      const obsMesh = createObstacleMesh(obs);
+      this.obstacleMeshes.set(obs.id, obsMesh);
+      this.levelGroup.add(obsMesh);
     }
 
     // Portão / Zona de saída norte + giroflex azul
@@ -365,7 +382,7 @@ export class SceneManager {
 
     // Interativos
     for (const item of level.interactables) {
-      if (item.kind === 'stone' || item.kind === 'bone' || item.kind === 'stick') {
+      if (item.kind === 'stone' || item.kind === 'bone' || item.kind === 'stick' || item.kind === 'can') {
         const visual = createThrowablePickupMesh(item.kind);
         visual.group.position.set(item.x, 0, item.z);
         this.levelGroup.add(visual.group);
@@ -394,6 +411,13 @@ export class SceneManager {
         ring.position.set(item.x, 0.045, item.z);
         this.levelGroup.add(ring);
         this.hideSpotRing = ring;
+      } else {
+        const prop = createLateProp(item, level) ?? createPhaseProp(item);
+        if (prop) {
+          prop.group.position.set(item.x, 0, item.z);
+          this.levelGroup.add(prop.group);
+          this.phaseProps.set(item.id, prop);
+        }
       }
     }
 
@@ -434,7 +458,7 @@ export class SceneManager {
     if (level.showBeacon) {
       const beacon = createPoliceBeaconTower();
       beacon.group.position.set(0, 0, level.beaconZ);
-      beacon.group.visible = level.exitZone.initiallyOpen;
+      beacon.group.visible = level.exitZone.initiallyOpen || level.number > 0;
       this.beaconGroup = beacon.group;
       this.beaconRotator = beacon.rotatingLightGroup;
       this.levelGroup.add(beacon.group);
@@ -446,7 +470,7 @@ export class SceneManager {
     this.levelGroup.add(this.childRig.root);
 
     for (const enemyDef of level.enemies) {
-      const rig = enemyDef.kind === 'dog' ? createDogRig(enemyDef) : createThiefRig(enemyDef);
+      const rig = createLateEnemyRig(enemyDef) ?? createEnemyRig(enemyDef);
       this.levelGroup.add(rig.root);
       this.enemyRigs.set(enemyDef.id, rig);
     }
@@ -486,6 +510,15 @@ export class SceneManager {
     if (visual) visual.group.visible = !collected;
   }
 
+  /** Anima um objeto do cenário (alarme, sino, eco) por alguns segundos. */
+  public activateProp(id: string, seconds: number): void {
+    this.propActiveUntil.set(id, this.lastTime + seconds);
+  }
+
+  public moveObstacle(id: string, to: Rect2D): void {
+    this.movingObstacles.set(id, to);
+  }
+
   public screenToGround(clientX: number, clientY: number): Vec2 | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -523,6 +556,16 @@ export class SceneManager {
     cameraOverride?: { pos: Vec2; y: number; lookAt: Vec2 } | null;
   }): void {
     const { dt, time, level } = params;
+    this.lastTime = time;
+    this.phaseProps.forEach((prop, id) => prop.animate(time, time < (this.propActiveUntil.get(id) ?? 0)));
+
+    for (const [id, to] of this.movingObstacles) {
+      const m = this.obstacleMeshes.get(id);
+      if (!m) continue;
+      const k = Math.min(1, dt * 5);
+      m.position.x += (to.x - m.position.x) * k;
+      m.position.z += (to.z - m.position.z) * k;
+    }
 
     if (Math.abs(this.atmosphereNightFactor - this.targetNightFactor) > 0.005) {
       this.atmosphereNightFactor += (this.targetNightFactor - this.atmosphereNightFactor) * Math.min(1, dt * 1.15);
@@ -578,9 +621,13 @@ export class SceneManager {
       else if (e.state === 'chase' || e.alertProgress > 0.72) alertState = 'exclaim';
       else if (e.state === 'investigate' || e.alertProgress > 0.15) alertState = 'question';
       rig.setWalkCycle(e.walkCycle, alertState);
+      rig.setSearching?.(e.state !== 'flee' && e.state !== 'rest');
+      rig.setListening?.(e.listening);
+      rig.setResting?.(e.state === 'rest');
     }
 
     this.syncSoundWaves(params.soundWaves);
+    this.floatingLabels.sync(params.soundWaves);
 
     if (params.thrown) {
       this.thrownMesh.visible = true;

@@ -1,6 +1,10 @@
+import { PHASE_03_04_WORDS } from './content/phase03_04_words';
+import { PHASE_05_11_WORDS } from './content/phase05_11_words';
 import type { LiteracyWord, ReadingLevel } from './types';
 
 export const LITERACY_WORDS: Record<string, LiteracyWord> = {
+  ...PHASE_03_04_WORDS,
+  ...PHASE_05_11_WORDS,
   pai: {
     key: 'pai',
     word: 'PAI',
