@@ -154,3 +154,17 @@ Use o mesmo prompt da seção 1, trocando a lista por esta. A Policial Helena é
 108. word_casa.mp3 | Palavra | "Casa."
 109. word_telefone.mp3 | Palavra | "Telefone."
 ```
+
+---
+
+## 5. Gravar os Áudios que Faltam com o Gemini
+
+Com a chave em `GEMINI_RAW_API_KEY` e o `ffmpeg` instalado:
+
+```bash
+npm install
+npm run voices:generate -- --fallback-only
+```
+
+- O comando grava só o que falta e atualiza o `manifest.json`. Se a cota do dia acabar, rode de novo no dia seguinte.
+- Use sempre `--fallback-only`: são as vozes da Fase 2. Sem essa opção, o comando tenta primeiro o Gemini 3.8, que tem outras vozes, e troca no meio quando a cota acaba.
