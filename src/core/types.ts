@@ -7,6 +7,7 @@
 export type ProtagonistId = 'leo' | 'lia';
 export type BackpackColor = 'red' | 'yellow' | 'blue' | 'green';
 export type ReadingLevel = 'pre' | 'syllables' | 'sentences';
+export type DifficultyId = 'easy' | 'normal' | 'hard' | 'master';
 
 export type SkillId =
   | 'sneak'
@@ -373,6 +374,7 @@ export interface PlayerProfile {
   playerName: string;
   backpackColor: BackpackColor;
   readingLevel: ReadingLevel;
+  difficulty: DifficultyId;
   audioEnabled: boolean;
   sfxEnabled: boolean;
   browserVoiceFallback: boolean;
@@ -382,6 +384,7 @@ export interface SaveState {
   profile: PlayerProfile;
   unlockedDiaryPhases: number[];
   completedPhases: number[];
+  bestDifficultyByPhase?: Record<number, DifficultyId>;
 }
 
 export type PrologueStage = 'find_bush' | 'parents_leaving' | 'beacon_pan' | 'go_exit';
@@ -389,6 +392,7 @@ export type PrologueStage = 'find_bush' | 'parents_leaving' | 'beacon_pan' | 'go
 export interface GameSnapshot {
   screen: 'title' | 'playing' | 'caught' | 'victory';
   level: LevelDef;
+  difficulty: DifficultyId;
   stamina: number; // 0..100
   crouching: boolean;
   sneaking: boolean;

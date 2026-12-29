@@ -1,7 +1,9 @@
+import { getDifficulty } from '../core/difficulty';
 import { getNextPhase, PHASES } from '../core/levels';
 import { getWord, renderSyllableBadgeHTML, renderWordHTML } from '../core/literacy';
 import type {
   BackpackColor,
+  DifficultyId,
   GameSnapshot,
   LevelDef,
   ProtagonistId,
@@ -46,6 +48,8 @@ export class HudController {
   private caughtTip = document.getElementById('caught-tip') as HTMLElement;
   private dangerVignette = document.getElementById('danger-vignette') as HTMLElement;
   private browserVoiceChk = document.getElementById('chk-browser-voice') as HTMLInputElement;
+  private difficultyHint = document.getElementById('difficulty-hint') as HTMLElement | null;
+  private hudDiffBadge = document.getElementById('hud-diff-badge') as HTMLElement | null;
 
   private diaryStamp = document.getElementById('diary-stamp') as HTMLElement;
   private diaryContent = document.getElementById('diary-content') as HTMLElement;
@@ -155,6 +159,13 @@ export class HudController {
       btn.addEventListener('click', () => {
         const level = btn.dataset.level as ReadingLevel;
         this.engine.updateProfile({ readingLevel: level });
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-difficulty]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const diff = btn.dataset.difficulty as DifficultyId;
+        this.engine.setDifficulty(diff);
       });
     });
 
@@ -329,6 +340,18 @@ export class HudController {
     document.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.level === profile.readingLevel);
     });
+    const diffCfg = getDifficulty(profile.difficulty);
+    document.querySelectorAll<HTMLButtonElement>('[data-difficulty]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.difficulty === diffCfg.id);
+    });
+    if (this.difficultyHint) {
+      this.difficultyHint.textContent = diffCfg.subtitle;
+    }
+    if (this.hudDiffBadge) {
+      this.hudDiffBadge.textContent = `${diffCfg.emoji} ${diffCfg.shortLabel}`;
+      this.hudDiffBadge.dataset.diff = diffCfg.id;
+      this.hudDiffBadge.title = `Dificuldade: ${diffCfg.label} — ${diffCfg.subtitle}`;
+    }
     if (document.activeElement !== this.playerNameInput && this.playerNameInput.value !== profile.playerName) {
       this.playerNameInput.value = profile.playerName;
     }
@@ -453,12 +476,23 @@ export class HudController {
         const strip = tab.parentElement;
         requestAnimationFrame(() => (strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - 40));
       }
-      tab.classList.toggle('unlocked', save.unlockedDiaryPhases.includes(p));
+      const tabUnlocked = save.unlockedDiaryPhases.includes(p);
+      tab.classList.toggle('unlocked', tabUnlocked);
+      if (!tab.dataset.baseLabel) tab.dataset.baseLabel = tab.textContent?.trim() ?? '';
+      const bestId = save.bestDifficultyByPhase?.[p];
+      const medal = bestId ? getDifficulty(bestId).medalEmoji : tabUnlocked ? '🥈' : '';
+      tab.innerHTML = medal
+        ? `${tab.dataset.baseLabel}<span class="diary-medal-tab" aria-label="Medalha conquistada">${medal}</span>`
+        : tab.dataset.baseLabel;
     });
 
     const unlocked = save.unlockedDiaryPhases.includes(page.number);
     const level = save.profile.readingLevel;
-    this.diaryStamp.textContent = `Página ${page.number} de ${page.totalPhases} • ${unlocked ? 'Conquistada!' : 'Bloqueada'}`;
+    const pageBestId = save.bestDifficultyByPhase?.[page.number];
+    const pageMedal = unlocked ? getDifficulty(pageBestId ?? 'normal') : null;
+    this.diaryStamp.textContent = pageMedal
+      ? `Página ${page.number} de ${page.totalPhases} • ${pageMedal.medalEmoji} ${pageMedal.medalLabel}`
+      : `Página ${page.number} de ${page.totalPhases} • Bloqueada`;
 
     // Botão Próxima Fase
     const next = getNextPhase(page);
@@ -496,6 +530,11 @@ export class HudController {
         <div>
           <h3>${entry.title}</h3>
           <p>${entry.badgeSubtitle}</p>
+          ${
+            pageMedal
+              ? `<span class="diary-medal-pill">${pageMedal.medalEmoji} Medalha ${pageMedal.medalLabel} (${pageMedal.label})</span>`
+              : ''
+          }
         </div>
       </div>
 

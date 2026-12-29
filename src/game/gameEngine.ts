@@ -1,3 +1,9 @@
+import {
+  applyDifficultyToLevel,
+  getDifficulty,
+  isPositionLitByStreetLight,
+  pickBestDifficulty,
+} from '../core/difficulty';
 import { LEVELS } from '../core/levels';
 import { PHASE_01_THIEVES } from '../core/levels/phase01_thieves';
 import { getWord } from '../core/literacy';
@@ -15,6 +21,7 @@ import {
   type NavGrid,
 } from '../core/physics2d';
 import type {
+  DifficultyId,
   EnemyReach,
   EnemyRuntime,
   GameSnapshot,
@@ -45,12 +52,14 @@ const DEFAULT_SAVE: SaveState = {
     playerName: '',
     backpackColor: 'yellow',
     readingLevel: 'syllables',
+    difficulty: 'normal',
     audioEnabled: true,
     sfxEnabled: true,
     browserVoiceFallback: false,
   },
   unlockedDiaryPhases: [],
   completedPhases: [],
+  bestDifficultyByPhase: {},
 };
 
 export type SnapshotListener = (snapshot: GameSnapshot, save: SaveState) => void;
@@ -61,6 +70,7 @@ export class GameEngine {
 
   private save: SaveState;
   private screen: 'title' | 'playing' | 'caught' | 'victory' = 'title';
+  private baseLevel: LevelDef = PHASE_01_THIEVES;
   private level: LevelDef = PHASE_01_THIEVES;
   private navGrid: NavGrid | null = null;
 
@@ -82,6 +92,9 @@ export class GameEngine {
   private idleTimer = 0;
   private stepSoundTimer = 0;
   private hazardSoundTimer = 0;
+  private carAlarmCooldown = 0;
+  private radioAlertCooldown = 0;
+  private circledEnemies = new Set<string>();
 
   private collectedPickups = new Set<string>();
   private enemies: EnemyRuntime[] = [];
@@ -212,7 +225,13 @@ export class GameEngine {
 
   public applyGraphicsMode(): void {
     this.sceneManager.applyGraphicsMode();
-    this.loadLevelInternal(this.level, this.screen === 'title');
+    this.loadLevelInternal(this.baseLevel, this.screen === 'title');
+    this.emit();
+  }
+
+  public setDifficulty(difficulty: DifficultyId): void {
+    this.updateProfile({ difficulty });
+    this.loadLevelInternal(this.baseLevel, this.screen === 'title');
     this.emit();
   }
 
@@ -334,6 +353,7 @@ export class GameEngine {
     return {
       screen: this.screen,
       level: this.level,
+      difficulty: this.save.profile.difficulty,
       stamina: Math.round(this.stamina),
       crouching: this.crouching,
       sneaking: this.sneaking,
@@ -353,18 +373,20 @@ export class GameEngine {
     };
   }
 
-  private loadLevelInternal(level: LevelDef, isTitlePreview: boolean): void {
+  private loadLevelInternal(rawLevel: LevelDef, isTitlePreview: boolean): void {
+    this.baseLevel = rawLevel;
+    const scaled = applyDifficultyToLevel(rawLevel, this.save.profile.difficulty);
     // Cópia rasa: empurrar o carrinho troca um obstáculo sem mexer nos dados da fase
-    this.level = { ...level, obstacles: [...level.obstacles] };
-    this.navGrid = buildNavGrid(level.bounds, level.obstacles, 1.0, 0.52);
+    this.level = { ...scaled, obstacles: [...scaled.obstacles] };
+    this.navGrid = buildNavGrid(this.level.bounds, this.level.obstacles, 1.0, 0.52);
     this.sceneManager.loadLevel(
-      level,
+      this.level,
       this.save.profile.protagonistId,
       this.save.profile.backpackColor
     );
     this.resetEntities();
     if (!isTitlePreview) {
-      this.bannerWordKey = level.introBannerWordKey;
+      this.bannerWordKey = this.level.introBannerWordKey;
       this.bannerCustomText = undefined;
     }
   }
@@ -387,6 +409,9 @@ export class GameEngine {
     this.idleTimer = 0;
     this.phaseActions.reset();
     this.hazardSoundTimer = 0;
+    this.carAlarmCooldown = 0;
+    this.radioAlertCooldown = 0;
+    this.circledEnemies.clear();
     this.collectedPickups.clear();
     this.soundWaves = [];
     this.thrown = null;
@@ -693,8 +718,12 @@ export class GameEngine {
     const moving = Math.hypot(moveVec.x, moveVec.z) > 0.05;
     const running = moving && this.isRunningNow();
 
+    const diffCfg = getDifficulty(this.save.profile.difficulty);
+    if (this.carAlarmCooldown > 0) this.carAlarmCooldown -= dt;
+    if (this.radioAlertCooldown > 0) this.radioAlertCooldown -= dt;
+
     if (running) {
-      this.stamina = Math.max(0, this.stamina - dt * 28);
+      this.stamina = Math.max(0, this.stamina - dt * 28 * diffCfg.staminaDrainMult);
       if (this.stamina <= 5) this.virtualRunActive = false;
     } else {
       this.stamina = Math.min(100, this.stamina + dt * 22);
@@ -726,18 +755,46 @@ export class GameEngine {
       this.playerFacing = lerpAngle(this.playerFacing, targetAngle, dt * 12);
       this.playerWalkCycle += dt * (running ? 14 : this.crouching || this.sneaking ? 6 : 9.5);
 
+      // Obstáculo inteligente (Desafiador/Mestre): correr colado em carro/van dispara o alarme!
+      if (running && !this.sneaking && !this.crouching && diffCfg.carAlarmRadius > 0 && this.carAlarmCooldown <= 0) {
+        const nearCar = this.level.obstacles.find(
+          (o) => (o.kind === 'car' || o.kind === 'van') && distance2D(this.playerPos, o) <= Math.max(o.w, o.d) * 0.5 + 1.15
+        );
+        if (nearCar) {
+          this.carAlarmCooldown = 7.5;
+          playPhaseSound('alarm');
+          this.sceneManager.triggerShake(0.22);
+          this.bannerWordKey = 'alarme';
+          this.bannerCustomText = 'BI-BI! Correr perto do carro disparou o A-LAR-ME! Passe em SI-LÊN-CIO!';
+          this.spawnSoundWave(nearCar.x, nearCar.z, diffCfg.carAlarmRadius, '#f87171', 'hazard', 'BI-BI!');
+          this.emit();
+        }
+      }
+
       this.stepSoundTimer -= dt;
       if (this.stepSoundTimer <= 0 && this.jumpTimer <= 0) {
         if (running) {
           this.stepSoundTimer = 0.28;
           soundFX.playStep(true);
-          this.spawnSoundWave(this.playerPos.x, this.playerPos.z, 9.5, '#f59e0b', 'player');
+          this.spawnSoundWave(
+            this.playerPos.x,
+            this.playerPos.z,
+            9.5 * diffCfg.stepNoiseMult,
+            '#f59e0b',
+            'player'
+          );
         } else if (!this.sneaking && !this.crouching) {
           this.stepSoundTimer = 0.48;
           soundFX.playStep(false);
           // Na fase do cachorro, passos normais perto dele já fazem barulho audível!
-          const stepRadius = this.level.id === 'phase02' ? 5.8 : 2.4;
-          this.spawnSoundWave(this.playerPos.x, this.playerPos.z, stepRadius, '#94a3b8', 'player');
+          const baseStepRadius = this.level.id === 'phase02' ? 5.8 : 2.4;
+          this.spawnSoundWave(
+            this.playerPos.x,
+            this.playerPos.z,
+            baseStepRadius * diffCfg.stepNoiseMult,
+            '#94a3b8',
+            'player'
+          );
         } else {
           this.stepSoundTimer = 0.5;
         }
@@ -852,7 +909,7 @@ export class GameEngine {
               break;
             }
           }
-          const waveRadius = nearMetal ? 19.5 : 16.0;
+          const waveRadius = nearMetal ? diffCfg.metalNoiseRadius : 16.0;
           const label = nearMetal ? 'BLAM!' : 'TLEC!';
           soundFX.playStoneBounce();
           this.bannerWordKey = 'jogar';
@@ -1026,8 +1083,16 @@ export class GameEngine {
   }
 
   private updateEnemies(dt: number, detectPlayer: boolean): void {
+    const diffCfg = getDifficulty(this.save.profile.difficulty);
+    const exposedUnderLight =
+      detectPlayer &&
+      diffCfg.lightExposureBonus > 0 &&
+      !this.crouching &&
+      !this.hideoutId &&
+      isPositionLitByStreetLight(this.playerPos, this.level.streetLights);
+
     for (const e of this.enemies) {
-      if (this.updateSpecialState(e, dt)) {
+      if (this.updateSpecialState(e, dt, diffCfg.loseSightMult)) {
         if (this.screen === 'caught') return;
         continue;
       }
@@ -1043,11 +1108,14 @@ export class GameEngine {
       let seesPlayer = false;
 
       if (detectPlayer && !e.distractedByTreat && !this.hideoutId) {
+        const effectiveVisionRange = exposedUnderLight
+          ? e.def.visionRange * (1 + diffCfg.lightExposureBonus)
+          : e.def.visionRange;
         const inCone = isPointInVisionCone(
           { x: e.x, z: e.z },
           e.facingAngle,
           e.def.visionHalfAngleRad,
-          e.def.visionRange,
+          effectiveVisionRange,
           this.playerPos
         );
         if (inCone) {
@@ -1071,6 +1139,7 @@ export class GameEngine {
           if (e.state !== 'chase') {
             e.state = 'chase';
             soundFX.playDogBark();
+            this.tryRadioAlert(e, diffCfg.radioAlertRadius);
           }
           e.alertProgress = 1;
           e.loseSightTimer = 0;
@@ -1083,7 +1152,7 @@ export class GameEngine {
           }
         } else if (e.state === 'chase') {
           e.loseSightTimer += dt;
-          if (e.loseSightTimer >= 2.2) {
+          if (e.loseSightTimer >= 2.2 * diffCfg.loseSightMult) {
             e.loseSightTimer = 0;
             this.returnToPatrol(e);
           }
@@ -1133,12 +1202,16 @@ export class GameEngine {
             Math.atan2(this.playerPos.x - e.x, this.playerPos.z - e.z),
             dt * 8
           );
+          if (e.alertProgress >= 0.78 && e.alertProgress < 1 && !e.def.staysOnRoute) {
+            this.tryRadioAlert(e, diffCfg.radioAlertRadius);
+          }
           if (e.alertProgress >= 1) {
             if (e.def.calls) {
               this.callForHelp(e, e.def.calls);
               continue;
             }
             e.state = 'chase';
+            this.tryRadioAlert(e, diffCfg.radioAlertRadius);
             if (e.def.chaseSeconds) {
               e.stateTimer = e.def.chaseSeconds;
               playPhaseSound(e.def.chaseSound ?? 'growl');
@@ -1170,6 +1243,43 @@ export class GameEngine {
             e.waitTimer += dt;
             e.scanOffset += dt * 2.6;
             e.facingAngle += Math.sin(e.scanOffset) * dt * 1.8;
+
+            // Mestre: contorna a cobertura baixa mais próxima para checar o outro lado!
+            if (
+              diffCfg.coverCircling &&
+              !e.def.flies &&
+              !e.def.staysOnRoute &&
+              !this.circledEnemies.has(e.def.id) &&
+              e.waitTimer >= 1.1 &&
+              distance2D(e, this.playerPos) < 6.5
+            ) {
+              const nearCover = this.level.obstacles.find(
+                (o) => o.lowCover && distance2D(e, o) <= Math.max(o.w, o.d) * 0.5 + 3.2
+              );
+              if (nearCover) {
+                const dx = this.playerPos.x - nearCover.x;
+                const dz = this.playerPos.z - nearCover.z;
+                const norm = Math.hypot(dx, dz) || 1;
+                const peekSide = e.x >= nearCover.x ? -1 : 1;
+                const rawPeek = {
+                  x: Math.max(
+                    this.level.bounds.minX + 1.0,
+                    Math.min(this.level.bounds.maxX - 1.0, nearCover.x + (dz / norm) * 2.1 * peekSide)
+                  ),
+                  z: Math.max(
+                    this.level.bounds.minZ + 1.0,
+                    Math.min(this.level.bounds.maxZ - 1.0, nearCover.z - (dx / norm) * 2.1 * peekSide)
+                  ),
+                };
+                const safePeek = this.navGrid ? findNearestWalkable(this.navGrid, rawPeek) : rawPeek;
+                this.circledEnemies.add(e.def.id);
+                e.investigateTarget = safePeek;
+                e.path = this.pathTo(e, safePeek);
+                e.waitTimer = 0;
+                continue;
+              }
+            }
+
             if (e.waitTimer >= (e.def.investigateWait ?? 3.6)) {
               this.returnToPatrol(e);
             }
@@ -1192,6 +1302,10 @@ export class GameEngine {
           e.facingAngle += Math.sin(e.scanOffset) * dt * (e.def.scanAmplitude ?? 0.7);
           if (e.waitTimer >= (e.def.waypointWait ?? 0.65)) {
             e.waitTimer = 0;
+            // Desafiador/Mestre: olhada ocasional por cima do ombro ao deixar o ponto da ronda
+            if (diffCfg.lookBackChance > 0 && !e.def.staysOnRoute && Math.random() < diffCfg.lookBackChance) {
+              e.facingAngle += Math.PI * 0.72;
+            }
             e.waypointIndex = (e.waypointIndex + 1) % e.def.waypoints.length;
             const nextWp = e.def.waypoints[e.waypointIndex];
             e.path = this.pathTo(e, nextWp);
@@ -1204,6 +1318,43 @@ export class GameEngine {
         }
       }
     }
+  }
+
+  /** Comunicação tática (Desafiador/Mestre): alerta o colega mais próximo sem avisar o mapa inteiro. */
+  private tryRadioAlert(caller: EnemyRuntime, radioRadius: number): void {
+    if (radioRadius <= 0 || this.radioAlertCooldown > 0) return;
+    let nearest: EnemyRuntime | null = null;
+    let bestDist = radioRadius;
+    for (const buddy of this.enemies) {
+      if (buddy.def.id === caller.def.id) continue;
+      if (
+        buddy.def.staysOnRoute ||
+        buddy.state === 'chase' ||
+        buddy.state === 'flee' ||
+        buddy.state === 'rest'
+      ) {
+        continue;
+      }
+      const d = distance2D(caller, buddy);
+      if (d <= bestDist) {
+        bestDist = d;
+        nearest = buddy;
+      }
+    }
+    if (!nearest) return;
+
+    this.radioAlertCooldown = 8.0;
+    const goal =
+      this.navGrid && !nearest.def.flies
+        ? findNearestWalkable(this.navGrid, this.playerPos)
+        : { ...this.playerPos };
+    nearest.state = 'investigate';
+    nearest.investigateTarget = goal;
+    nearest.path = this.pathTo(nearest, goal);
+    nearest.waitTimer = 0;
+    nearest.stuckTimer = 0;
+    nearest.alertProgress = Math.max(nearest.alertProgress, 0.38);
+    this.spawnSoundWave(caller.x, caller.z, 5.2, '#f87171', 'enemy', 'VEM!');
   }
 
   private isTouchingPlayer(e: EnemyRuntime): boolean {
@@ -1334,7 +1485,7 @@ export class GameEngine {
    * Fugir, perseguir por pouco tempo e descansar.
    * Retorna true quando o inimigo já foi atualizado neste quadro.
    */
-  private updateSpecialState(e: EnemyRuntime, dt: number): boolean {
+  private updateSpecialState(e: EnemyRuntime, dt: number, loseSightMult = 1): boolean {
     if (e.state === 'flee' && e.def.fleeTo) {
       e.stateTimer -= dt;
       if (distance2D(e, e.def.fleeTo) > 0.8) {
@@ -1349,11 +1500,11 @@ export class GameEngine {
         this.triggerCaught();
         return true;
       }
-      // Sem enxergar a criança, perde o rastro bem mais rápido
+      // Sem enxergar a criança, perde o rastro mais rápido (ajustado pelo nível de dificuldade)
       const sees =
         distance2D(e, this.playerPos) <= e.def.visionRange &&
         hasLineOfSight(e, this.playerPos, this.level.obstacles, this.crouching);
-      e.stateTimer -= dt * (sees ? 1 : 3);
+      e.stateTimer -= dt * (sees ? 1 : 3 / Math.max(0.5, loseSightMult));
       const goal = this.navGrid ? findNearestWalkable(this.navGrid, this.playerPos) : this.playerPos;
       e.path = this.pathTo(e, goal);
       this.followPath(e, e.def.chaseSpeed, dt, goal);
@@ -1383,6 +1534,7 @@ export class GameEngine {
     e.stuckTimer = 0;
     e.alertProgress = 0;
     e.distractedByTreat = false;
+    this.circledEnemies.delete(e.def.id);
     const wp = e.def.waypoints[e.waypointIndex] ?? { x: e.x, z: e.z };
     e.path = this.pathTo(e, wp);
   }
@@ -1462,6 +1614,11 @@ export class GameEngine {
       if (!this.save.unlockedDiaryPhases.includes(num)) {
         this.save.unlockedDiaryPhases = [...this.save.unlockedDiaryPhases, num];
       }
+      const prevBest = this.save.bestDifficultyByPhase?.[num];
+      this.save.bestDifficultyByPhase = {
+        ...(this.save.bestDifficultyByPhase ?? {}),
+        [num]: pickBestDifficulty(prevBest, this.save.profile.difficulty),
+      };
       this.persistSave();
     }
     voicePlayer.playClip(`${this.level.id}_victory`, {
@@ -1481,10 +1638,16 @@ export class GameEngine {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return structuredClone(DEFAULT_SAVE);
       const parsed = JSON.parse(raw) as Partial<SaveState>;
+      const profile = { ...DEFAULT_SAVE.profile, ...(parsed.profile ?? {}) };
+      if (!profile.difficulty) profile.difficulty = 'normal';
       return {
-        profile: { ...DEFAULT_SAVE.profile, ...(parsed.profile ?? {}) },
+        profile,
         unlockedDiaryPhases: Array.isArray(parsed.unlockedDiaryPhases) ? parsed.unlockedDiaryPhases : [],
         completedPhases: Array.isArray(parsed.completedPhases) ? parsed.completedPhases : [],
+        bestDifficultyByPhase:
+          parsed.bestDifficultyByPhase && typeof parsed.bestDifficultyByPhase === 'object'
+            ? parsed.bestDifficultyByPhase
+            : {},
       };
     } catch {
       return structuredClone(DEFAULT_SAVE);
