@@ -363,7 +363,7 @@ export class GameEngine {
 
     const dom = this.sceneManager.renderer.domElement;
     dom.addEventListener('pointermove', (ev) => {
-      if (this.screen !== 'playing' || !this.holdingStone) return;
+      if (ev.pointerType === 'touch' || this.screen !== 'playing' || !this.holdingStone) return;
       this.mouseGroundTarget = this.sceneManager.screenToGround(ev.clientX, ev.clientY);
     });
     dom.addEventListener('pointerdown', (ev) => {
