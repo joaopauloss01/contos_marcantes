@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { EnemyDef, InteractableDef, ObstacleDef, SoundWave } from '../core/types';
-import { createThiefRig, makeBadgeSpriteTexture, type EnemyRig } from './modelFactory';
+import { createDogRig, createThiefRig, makeBadgeSpriteTexture, type EnemyAlertVisual, type EnemyRig } from './modelFactory';
 
 /** Modelos das Fases 3 e 4: van, vultos, Lobo, riacho, ponte, bicicleta e muro com eco. */
 
@@ -31,6 +31,8 @@ export function createEnemyRig(def: EnemyDef): EnemyRig {
       return createVanRig(def);
     case 'kidnapper':
       return createKidnapperRig(def);
+    case 'dog':
+      return createDogRig(def);
     case 'wolf':
       return createWolfRig(def);
     default:
@@ -43,8 +45,8 @@ function createSenses(
   root: THREE.Group,
   def: EnemyDef,
   opts: { color: string; coneOpacity: number; intensity: number; lightY: number; lightZ: number; alertY: number }
-): Pick<EnemyRig, 'spotlight' | 'spotTarget' | 'coneMesh' | 'alertSprite'> & {
-  setAlert: (state: 'none' | 'question' | 'exclaim') => void;
+): Required<Pick<EnemyRig, 'coneMesh' | 'alertSprite' | 'setSearching'>> & {
+  setAlert: (state: EnemyAlertVisual) => void;
 } {
   const spotlight = new THREE.SpotLight(opts.color, opts.intensity, def.visionRange + 3, def.visionHalfAngleRad + 0.08, 0.55, 1.15);
   spotlight.position.set(0, opts.lightY, opts.lightZ);
@@ -74,10 +76,12 @@ function createSenses(
   root.add(spotlight, spotTarget, coneMesh, alertSprite);
 
   return {
-    spotlight,
-    spotTarget,
     coneMesh,
     alertSprite,
+    setSearching: (searching) => {
+      coneMesh.visible = searching;
+      spotlight.intensity = searching ? opts.intensity : 0;
+    },
     setAlert: (state) => {
       alertSprite.visible = state !== 'none';
       if (state !== 'none') alertMat.map = state === 'question' ? qTex : eTex;
@@ -241,17 +245,6 @@ export function createPhaseObstacle(obs: ObstacleDef): THREE.Group {
     water.rotation.x = -Math.PI * 0.5;
     water.receiveShadow = true;
     group.add(water);
-  } else if (obs.kind === 'log') {
-    const r = obs.height * 0.5;
-    const geo = new THREE.CylinderGeometry(r, r * 1.1, obs.w, 14);
-    geo.rotateZ(Math.PI * 0.5);
-    group.add(mesh(geo, std(obs.color ?? '#6b4423', 0.95), 0, r, 0));
-    const ringGeo = new THREE.CircleGeometry(r * 0.8, 14);
-    for (const side of [-1, 1]) {
-      const cut = mesh(ringGeo, std('#d6a86a'), side * (obs.w * 0.5 + 0.01), r, 0, false);
-      cut.rotation.y = side * Math.PI * 0.5;
-      group.add(cut);
-    }
   }
   return group;
 }

@@ -43,8 +43,8 @@ Publicado como **Workers Static Assets** com CI/CD automático via **Cloudflare 
 ## Roadmap de Desenvolvimento
 
 - [x] **Etapa 1:** Definição completa do enredo, personagens, sistema educativo, câmera e roteiro das 11 fases *(aprovada)*.
-- [x] **Etapa 2:** Base em **Three.js + TypeScript + Vite** (*greyboxing*), câmera aérea estilo *Resident Evil*, HUD silábico com áudio `pt-BR`, **Prólogo (Praça do Esconde-Esconde)** e **Fase 1 (Os Ladrões do Beco)** + primeira página do *Diário de Coragem*.
-- [ ] **Etapa 3:** Implementação fase a fase (**Fases 2 a 11** + Epílogo).
-  - [x] **Fase 3 (Os Sequestradores)** e **Fase 4 (O Lobo Mau)**, com as habilidades *Assobiar* (`V`), *Imitar* (`G`) e *Bater* (`X`).
-  - Para incluir uma fase nova, acrescente o id em `LevelId` (`src/core/types.ts`) e uma linha em `src/core/levels/index.ts`.
-- [ ] **Etapa 4:** Modelos 3D opcionais no Blender (`.glb`), efeitos sonoros avançados e polimento visual.
+- [x] **Etapa 2:** Base em **Three.js + TypeScript + Vite** (*greyboxing*), câmera aérea estilo *Resident Evil*, HUD silábico, suporte a MP3s reais, **Prólogo** e **Fase 1 (Os Ladrões da Rua)** com pathfinding A* e stealth honesto.
+- [x] **Etapa 3 (em andamento):** **Fase 2 (O Cachorro Louco)** com armadilhas sonoras (folhas secas e poças), cercas baixas/tronco puláveis, ossos/gravetos, IA caçadora, **Diário multi-página** e **Joystick Analógico 360° multitouch para celular**.
+- [x] **Fase 3 (Os Sequestradores)** e **Fase 4 (O Lobo Mau)**, com as habilidades *Assobiar* (`V`), *Imitar* (`G`) e *Bater* (`X`).
+- [ ] **Próximas:** **Fases 5 a 11** + Epílogo. Para incluir uma fase, acrescente o id em `LevelId` (`src/core/types.ts`) e uma linha em `src/core/levels/index.ts`.
+- [ ] **Etapa 4:** Modelos 3D opcionais no Blender (`.glb`), vozes MP3 naturais e polimento visual.
