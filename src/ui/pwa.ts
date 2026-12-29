@@ -98,39 +98,63 @@ export function setupPwaAndMobileUi(onGraphicsChanged: () => void): void {
   const fullscreenBtn = document.getElementById('btn-fullscreen') as HTMLButtonElement | null;
   const fullscreenTitleBtn = document.getElementById('btn-fullscreen-title') as HTMLButtonElement | null;
 
-  const toggleFullscreen = async (): Promise<void> => {
-    const docEl = document.documentElement as HTMLElement & {
-      webkitRequestFullscreen?: () => Promise<void> | void;
-    };
-    const doc = document as Document & {
-      webkitFullscreenElement?: Element | null;
-      webkitExitFullscreen?: () => Promise<void> | void;
-    };
+  const docEl = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
+  const doc = document as Document & {
+    webkitFullscreenElement?: Element | null;
+    webkitExitFullscreen?: () => Promise<void> | void;
+  };
+  const orientation = screen.orientation as
+    | (ScreenOrientation & { lock?: (mode: string) => Promise<void> })
+    | undefined;
+  const isFullscreen = (): boolean => Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
 
+  const enterFullscreen = async (): Promise<void> => {
+    if (docEl.requestFullscreen) await docEl.requestFullscreen({ navigationUI: 'hide' });
+    else if (docEl.webkitRequestFullscreen) await docEl.webkitRequestFullscreen();
+  };
+
+  let lockedLandscape = false;
+  const toggleFullscreen = async (): Promise<void> => {
     try {
-      if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+      const wasFullscreen = isFullscreen();
+      if (wasFullscreen && !isStandalone) {
         if (doc.exitFullscreen) await doc.exitFullscreen();
         else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
-      } else {
-        if (docEl.requestFullscreen) await docEl.requestFullscreen({ navigationUI: 'hide' });
-        else if (docEl.webkitRequestFullscreen) await docEl.webkitRequestFullscreen();
-
-        if (isMobileDevice()) {
-          const orientation = screen.orientation as ScreenOrientation & {
-            lock?: (mode: string) => Promise<void>;
-          };
-          await orientation?.lock?.('landscape').catch(() => {
-            // Navegador/iOS pode não permitir travar orientação — segue normal
-          });
-        }
+        lockedLandscape = false;
+        return;
+      }
+      if (!wasFullscreen) await enterFullscreen();
+      if (!isMobileDevice()) return;
+      // No app instalado a tela cheia é permanente: o botão só deita e volta a soltar a tela
+      if (wasFullscreen && lockedLandscape) {
+        orientation?.unlock();
+        lockedLandscape = false;
+      } else if (orientation?.lock) {
+        await orientation.lock('landscape');
+        lockedLandscape = true;
       }
     } catch {
-      // Fullscreen indisponível (ex.: Safari iPhone em aba normal)
+      // Tela cheia ou trava de orientação indisponível (ex.: Safari do iPhone)
     }
   };
 
   fullscreenBtn?.addEventListener('click', () => void toggleFullscreen());
   fullscreenTitleBtn?.addEventListener('click', () => void toggleFullscreen());
+
+  // No Android, o "display: fullscreen" do manifest pode deixar uma faixa na altura da câmera
+  // ou manter as barras do sistema. A API de tela cheia ocupa tudo, mas exige um toque.
+  if (isStandalone && isMobileDevice()) {
+    const fillScreen = (ev: Event): void => {
+      const target = ev.target as Element | null;
+      // O campo de nome precisa do teclado, e os botões de tela cheia tratam o próprio clique
+      if (isFullscreen() || document.activeElement?.matches('input[type="text"]')) return;
+      if (target?.closest?.('input, label, #btn-fullscreen, #btn-fullscreen-title')) return;
+      void enterFullscreen().catch(() => {});
+    };
+    document.addEventListener('pointerup', fillScreen, { capture: true });
+  }
 
   // Esconde botão de tela cheia se API não existe (ex.: iPhone Safari fora do PWA)
   const canFullscreen =
