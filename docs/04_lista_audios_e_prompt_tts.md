@@ -76,3 +76,31 @@ Lista de áudios:
    }
    ```
 2. **Ou no Google Drive:** suba uma pasta `audio_pt_br` dentro de `contos_marcantes/` e me avise aqui no chat que eu baixo, coloco no repositório, atualizo o `manifest.json` e publico no Cloudflare!
+
+---
+
+## 4. Áudios Novos das Fases 3 e 4
+
+Use o mesmo prompt da seção 1, trocando a lista por esta:
+
+```text
+30. phase03_intro.mp3 | Léo/Lia | "Melhor não ficar no meio da rua! Esses estranhos não parecem confiáveis!"
+31. phase03_caught.mp3 | Narrador | "Opa! Os estranhos te viram! Fique na calçada e abaixe atrás de um carro. Vamos tentar de novo com calma!"
+32. phase03_victory.mp3 | Narrador | "Muito bem! Você ficou longe dos estranhos e ganhou uma figurinha no Diário de Coragem!"
+33. phase04_intro.mp3 | Léo/Lia | "Auuu! É o Lobo Mau, bem em frente à ponte! Preciso pensar no caminho mais esperto!"
+34. phase04_caught.mp3 | Narrador | "Opa! O Lobo te achou! Primeiro chame o Lobo para longe da ponte. Vamos tentar de novo com calma!"
+35. phase04_victory.mp3 | Narrador | "Muito bem! Você enganou o Lobo Mau e ganhou uma figurinha no Diário de Coragem!"
+36. word_rua.mp3 | Palavra | "Rua."
+37. word_ajuda.mp3 | Palavra | "Ajuda."
+38. word_eco.mp3 | Palavra | "Eco."
+39. word_sirene.mp3 | Palavra | "Sirene."
+40. word_alarme.mp3 | Palavra | "Alarme."
+41. word_imitar.mp3 | Palavra | "Imitar."
+42. word_bater.mp3 | Palavra | "Bater."
+43. word_assobiar.mp3 | Palavra | "Assobiar."
+44. word_lobo.mp3 | Palavra | "Lobo."
+45. word_mato.mp3 | Palavra | "Mato."
+46. word_ponte.mp3 | Palavra | "Ponte."
+47. word_sino.mp3 | Palavra | "Sino."
+48. word_tronco.mp3 | Palavra | "Tronco."
+```

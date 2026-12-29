@@ -6,7 +6,7 @@ class SoundFX {
   private ctx: AudioContext | null = null;
   public enabled = true;
 
-  private ensureContext(): AudioContext | null {
+  public ensureContext(): AudioContext | null {
     if (!this.enabled) return null;
     try {
       if (!this.ctx) {

@@ -4,6 +4,8 @@
  * o jogo não faz requests 404 nem força a voz robótica do navegador automaticamente.
  */
 
+import { PHASE_03_04_VOICES } from './content/phase03_04_voices';
+
 export interface VoiceClip {
   id: string;
   filename: string;
@@ -13,6 +15,7 @@ export interface VoiceClip {
 }
 
 export const VOICE_CLIPS: Record<string, VoiceClip> = {
+  ...PHASE_03_04_VOICES,
   // === PRÓLOGO ===
   prologue_intro: {
     id: 'prologue_intro',

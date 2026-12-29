@@ -6,6 +6,7 @@ import type {
   ProtagonistId,
 } from '../core/types';
 import { BACKPACK_HEX } from '../core/types';
+import { createPhaseObstacle } from './phase03_04_models';
 
 /**
  * Fábrica Modular de Modelos 3D (Greyboxing Estilizado — Rua Urbana Real).
@@ -82,7 +83,7 @@ function makeTextTexture(
   return tex;
 }
 
-function makeBadgeSpriteTexture(symbol: string, bg: string, fg: string): THREE.CanvasTexture {
+export function makeBadgeSpriteTexture(symbol: string, bg: string, fg: string): THREE.CanvasTexture {
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -945,6 +946,9 @@ export function createObstacleMesh(obs: ObstacleDef): THREE.Object3D {
       group.add(g);
       break;
     }
+
+    default:
+      group.add(createPhaseObstacle(obs));
   }
 
   return group;

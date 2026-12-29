@@ -1,8 +1,9 @@
-import { PHASE_01_THIEVES } from '../core/levels/phase01_thieves';
+import { getNextPhase, PHASES } from '../core/levels';
 import { getWord, renderSyllableBadgeHTML, renderWordHTML } from '../core/literacy';
 import type {
   BackpackColor,
   GameSnapshot,
+  LevelDef,
   ProtagonistId,
   ReadingLevel,
   SaveState,
@@ -42,6 +43,7 @@ export class HudController {
   private lastSnapshot: GameSnapshot | null = null;
   private lastSave: SaveState | null = null;
   private diaryOpenManual = false;
+  private diaryPage: LevelDef = PHASES[0];
   private lastRenderedBannerKey = '';
   private lastReadingLevel: ReadingLevel = 'syllables';
 
@@ -50,7 +52,36 @@ export class HudController {
     this.engine.subscribe((snap, save) => this.render(snap, save));
   }
 
+  /** Atalhos na tela inicial para as fases depois da Fase 1. */
+  private buildPhaseButtons(): void {
+    const row = document.getElementById('phase-row');
+    if (!row) return;
+    for (const level of PHASES.slice(1)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-ghost';
+      btn.textContent = `${level.diaryEntry?.badgeEmoji ?? '▶'} ${level.title}`;
+      btn.addEventListener('click', () => this.playPhase(level));
+      row.appendChild(btn);
+    }
+  }
+
+  private playPhase(level: LevelDef): void {
+    this.diaryOpenManual = false;
+    this.modalDiary.classList.add('hidden');
+    this.engine.startLevel(level.id);
+  }
+
+  private turnDiaryPage(step: number): void {
+    const next = PHASES[PHASES.indexOf(this.diaryPage) + step];
+    if (!next) return;
+    this.diaryPage = next;
+    this.renderDiary();
+  }
+
   private bindEvents(): void {
+    this.buildPhaseButtons();
+
     // Protagonista
     document.querySelectorAll<HTMLButtonElement>('[data-protagonist]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -128,6 +159,10 @@ export class HudController {
     document.getElementById('btn-skill-jump')?.addEventListener('click', () => this.engine.triggerJump());
     document.getElementById('btn-skill-throw')?.addEventListener('click', () => this.engine.triggerThrowButton());
 
+    (['whistle', 'mimic', 'hit'] as const).forEach((skill) => {
+      document.getElementById(`btn-skill-${skill}`)?.addEventListener('click', () => this.engine.useSkill(skill));
+    });
+
     // D-pad virtual
     document.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((btn) => {
       const dir = btn.dataset.dir;
@@ -156,11 +191,13 @@ export class HudController {
       this.diaryOpenManual = false;
       this.modalDiary.classList.add('hidden');
     });
-    document.getElementById('btn-diary-replay')?.addEventListener('click', () => {
-      this.diaryOpenManual = false;
-      this.modalDiary.classList.add('hidden');
-      this.engine.startLevel('phase01');
+    document.getElementById('btn-diary-replay')?.addEventListener('click', () => this.playPhase(this.diaryPage));
+    document.getElementById('btn-diary-next')?.addEventListener('click', () => {
+      const next = getNextPhase(this.diaryPage);
+      if (next) this.playPhase(next);
     });
+    document.getElementById('btn-diary-prev-page')?.addEventListener('click', () => this.turnDiaryPage(-1));
+    document.getElementById('btn-diary-next-page')?.addEventListener('click', () => this.turnDiaryPage(1));
     document.getElementById('btn-diary-menu')?.addEventListener('click', () => {
       this.diaryOpenManual = false;
       this.modalDiary.classList.add('hidden');
@@ -201,6 +238,7 @@ export class HudController {
     this.modalCaught.classList.toggle('hidden', snap.screen !== 'caught');
 
     if (snap.screen === 'victory') {
+      if (this.modalDiary.classList.contains('hidden')) this.diaryPage = snap.level;
       this.renderDiary();
       this.modalDiary.classList.remove('hidden');
     } else if (!this.diaryOpenManual) {
@@ -246,9 +284,9 @@ export class HudController {
       run: { id: 'lbl-run', wordKey: 'correr' },
       jump: { id: 'lbl-jump', wordKey: 'pular' },
       throw: { id: 'lbl-throw', wordKey: 'jogar' },
-      whistle: { id: 'lbl-whistle', wordKey: 'aqui' },
-      mimic: { id: 'lbl-mimic', wordKey: 'aqui' },
-      hit: { id: 'lbl-hit', wordKey: 'aqui' },
+      whistle: { id: 'lbl-whistle', wordKey: 'assobiar' },
+      mimic: { id: 'lbl-mimic', wordKey: 'imitar' },
+      hit: { id: 'lbl-hit', wordKey: 'bater' },
     };
 
     document.querySelectorAll<HTMLButtonElement>('.skill-btn').forEach((btn) => {
@@ -279,25 +317,44 @@ export class HudController {
     // Dica de susto lúdico
     if (snap.screen === 'caught') {
       this.caughtTip.textContent = snap.level.caughtHint;
+      const title = document.getElementById('caught-title');
+      const emoji = document.getElementById('caught-emoji');
+      if (title) title.textContent = snap.level.caughtTitle ?? 'Opa! A lanterna te achou!';
+      if (emoji) emoji.textContent = snap.level.caughtEmoji ?? '🔦😮';
     }
   }
 
   private renderDiary(): void {
     const save = this.lastSave;
-    const entry = PHASE_01_THIEVES.diaryEntry;
+    const page = this.diaryPage;
+    const entry = page.diaryEntry;
     if (!save || !entry) return;
 
-    const unlocked = save.unlockedDiaryPhases.includes(1);
+    const unlocked = save.unlockedDiaryPhases.includes(page.number);
+    const pageIndex = PHASES.indexOf(page);
+    const next = getNextPhase(page);
+    const inVictory = this.lastSnapshot?.screen === 'victory';
+    document.getElementById('diary-pager')?.classList.toggle('hidden', inVictory);
+    (document.getElementById('btn-diary-prev-page') as HTMLButtonElement).disabled = pageIndex <= 0;
+    (document.getElementById('btn-diary-next-page') as HTMLButtonElement).disabled = pageIndex >= PHASES.length - 1;
+    const nextBtn = document.getElementById('btn-diary-next');
+    if (nextBtn) {
+      nextBtn.classList.toggle('hidden', !next);
+      nextBtn.textContent = next ? `Fase ${next.number} ▶` : '';
+    }
+    const replayBtn = document.getElementById('btn-diary-replay');
+    if (replayBtn) replayBtn.textContent = `↺ Jogar Fase ${page.number} de novo`;
+    document.getElementById('diary-next-teaser')?.classList.toggle('hidden', next !== null);
     const level = save.profile.readingLevel;
     this.diaryStamp.textContent = unlocked
-      ? `Página 1 de 11 • Conquistada!`
-      : `Página 1 de 11 • Bloqueada`;
+      ? `Página ${page.number} de 11 • Conquistada!`
+      : `Página ${page.number} de 11 • Bloqueada`;
 
     if (!unlocked) {
       this.diaryContent.innerHTML = `
         <div class="diary-locked">
           <div style="font-size:2.4rem;margin-bottom:8px;">🔒</div>
-          <p>Conclua a <strong>Fase 1 — Os Ladrões do Beco</strong> para desbloquear a primeira figurinha, as palavras aprendidas e a dica de segurança!</p>
+          <p>Conclua a <strong>${page.title}</strong> para desbloquear a figurinha, as palavras aprendidas e a dica de segurança!</p>
         </div>
       `;
       this.diaryVictoryActions.classList.add('hidden');

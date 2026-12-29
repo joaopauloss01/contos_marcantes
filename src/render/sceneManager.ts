@@ -16,11 +16,11 @@ import {
   createPoliceBeaconTower,
   createSignMesh,
   createStoneMesh,
-  createThiefRig,
   type CharacterRig,
   type EnemyRig,
   type ParentRig,
 } from './modelFactory';
+import { createEnemyRig, createPhaseProp, FloatingLabels, type PhaseProp } from './phase03_04_models';
 
 export interface ParentAnimState {
   id: 'mom' | 'dad';
@@ -61,7 +61,12 @@ export class SceneManager {
   private childRig: CharacterRig | null = null;
   private parentRigs = new Map<string, ParentRig>();
   private enemyRigs = new Map<string, EnemyRig>();
+  private enemyLightBase = new Map<string, number>();
   private stoneVisuals = new Map<string, StoneVisual>();
+  private phaseProps = new Map<string, PhaseProp>();
+  private propActiveUntil = new Map<string, number>();
+  private lastTime = 0;
+  private floatingLabels: FloatingLabels;
   private hideSpotRing: THREE.Mesh | null = null;
   private exitGateMesh: THREE.Mesh | null = null;
   private exitGlowLight: THREE.PointLight | null = null;
@@ -133,6 +138,7 @@ export class SceneManager {
     this.scene.add(this.dirLight);
 
     this.scene.add(this.levelGroup, this.fxGroup);
+    this.floatingLabels = new FloatingLabels(this.fxGroup);
 
     this.thrownMesh = new THREE.Mesh(
       new THREE.DodecahedronGeometry(0.22, 0),
@@ -221,6 +227,8 @@ export class SceneManager {
     this.parentRigs.clear();
     this.enemyRigs.clear();
     this.stoneVisuals.clear();
+    this.phaseProps.clear();
+    this.propActiveUntil.clear();
     this.flickerLights = [];
     this.hideSpotRing = null;
     this.exitGateMesh = null;
@@ -376,6 +384,13 @@ export class SceneManager {
         ring.position.set(item.x, 0.045, item.z);
         this.levelGroup.add(ring);
         this.hideSpotRing = ring;
+      } else {
+        const prop = createPhaseProp(item);
+        if (prop) {
+          prop.group.position.set(item.x, 0, item.z);
+          this.levelGroup.add(prop.group);
+          this.phaseProps.set(item.id, prop);
+        }
       }
     }
 
@@ -431,9 +446,10 @@ export class SceneManager {
 
     // Inimigos
     for (const enemyDef of level.enemies) {
-      const rig = createThiefRig(enemyDef);
+      const rig = createEnemyRig(enemyDef);
       this.levelGroup.add(rig.root);
       this.enemyRigs.set(enemyDef.id, rig);
+      this.enemyLightBase.set(enemyDef.id, rig.spotlight.intensity);
     }
 
     this.cameraTarget.set(level.spawn.x, 0, level.spawn.z);
@@ -469,6 +485,11 @@ export class SceneManager {
   public setStoneCollected(id: string, collected: boolean): void {
     const visual = this.stoneVisuals.get(id);
     if (visual) visual.group.visible = !collected;
+  }
+
+  /** Anima um objeto do cenário (alarme, sino, eco) por alguns segundos. */
+  public activateProp(id: string, seconds: number): void {
+    this.propActiveUntil.set(id, this.lastTime + seconds);
   }
 
   public screenToGround(clientX: number, clientY: number): Vec2 | null {
@@ -508,6 +529,8 @@ export class SceneManager {
     cameraOverride?: { pos: Vec2; y: number; lookAt: Vec2 } | null;
   }): void {
     const { dt, time, level } = params;
+    this.lastTime = time;
+    this.phaseProps.forEach((prop, id) => prop.animate(time, time < (this.propActiveUntil.get(id) ?? 0)));
 
     if (Math.abs(this.atmosphereNightFactor - this.targetNightFactor) > 0.005) {
       this.atmosphereNightFactor += (this.targetNightFactor - this.atmosphereNightFactor) * Math.min(1, dt * 1.15);
@@ -569,9 +592,14 @@ export class SceneManager {
           ? 'question'
           : 'none';
       rig.setWalkCycle(e.walkCycle, alertState);
+      // Fugindo ou descansando não procura ninguém: a luz apaga
+      const searching = e.state !== 'flee' && e.state !== 'rest';
+      rig.coneMesh.visible = searching;
+      rig.spotlight.intensity = searching ? (this.enemyLightBase.get(e.def.id) ?? 0) : 0;
     }
 
     this.syncSoundWaves(params.soundWaves);
+    this.floatingLabels.sync(params.soundWaves);
 
     if (params.thrown) {
       this.thrownMesh.visible = true;

@@ -95,6 +95,9 @@
               <span>📓 Diário de Coragem</span>
             </button>
           </div>
+
+          <!-- Atalhos das fases seguintes (preenchido por hudController a partir de core/levels) -->
+          <div class="phase-row" id="phase-row"></div>
         </div>
       </section>
 
@@ -168,6 +171,21 @@
               <span class="skill-emoji" aria-hidden="true">🎯</span>
               <span class="skill-label" id="lbl-throw">JO-GAR</span>
             </button>
+            <button type="button" class="skill-btn hidden" id="btn-skill-whistle" data-skill="whistle">
+              <span class="skill-key">V</span>
+              <span class="skill-emoji" aria-hidden="true">🎵</span>
+              <span class="skill-label" id="lbl-whistle">AS-SO-BI-AR</span>
+            </button>
+            <button type="button" class="skill-btn hidden" id="btn-skill-mimic" data-skill="mimic">
+              <span class="skill-key">G</span>
+              <span class="skill-emoji" aria-hidden="true">🚨</span>
+              <span class="skill-label" id="lbl-mimic">I-MI-TAR</span>
+            </button>
+            <button type="button" class="skill-btn hidden" id="btn-skill-hit" data-skill="hit">
+              <span class="skill-key">X</span>
+              <span class="skill-emoji" aria-hidden="true">👊</span>
+              <span class="skill-label" id="lbl-hit">BA-TER</span>
+            </button>
           </div>
 
           <div class="hand-slot" id="hud-hand-slot">
@@ -181,7 +199,7 @@
       <!-- Modal de Susto Lúdico (sem violência) -->
       <div id="modal-caught" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="caught-title">
         <div class="modal-card caught-card">
-          <div class="caught-emoji" aria-hidden="true">🔦😮</div>
+          <div class="caught-emoji" id="caught-emoji" aria-hidden="true">🔦😮</div>
           <h2 id="caught-title">Opa! A lanterna te achou!</h2>
           <p id="caught-tip">Tente se abaixar atrás de uma CAI-XA ou jogar uma PE-DRA para longe.</p>
           <div class="modal-actions">
@@ -203,13 +221,17 @@
 
           <div id="diary-content"></div>
 
-          <div class="modal-actions diary-actions" id="diary-victory-actions">
-            <button type="button" id="btn-diary-replay" class="btn-secondary">↺ Jogar Fase 1 de novo</button>
-            <button type="button" id="btn-diary-menu" class="btn-primary">Voltar ao início</button>
+          <div class="diary-pager" id="diary-pager">
+            <button type="button" id="btn-diary-prev-page" class="diary-page-btn" aria-label="Página anterior">◀</button>
+            <button type="button" id="btn-diary-next-page" class="diary-page-btn" aria-label="Próxima página">▶</button>
           </div>
-          <p class="next-phase-teaser" id="diary-next-teaser">
-            Próxima fase em breve: <strong>Fase 2 — O Cachorro Louco</strong> 🐕
-          </p>
+
+          <div class="modal-actions diary-actions" id="diary-victory-actions">
+            <button type="button" id="btn-diary-next" class="btn-primary">Próxima fase ▶</button>
+            <button type="button" id="btn-diary-replay" class="btn-secondary">↺ Jogar Fase 1 de novo</button>
+            <button type="button" id="btn-diary-menu" class="btn-ghost">Voltar ao início</button>
+          </div>
+          <p class="next-phase-teaser" id="diary-next-teaser">Novas fases em breve!</p>
         </div>
       </div>
     </div>

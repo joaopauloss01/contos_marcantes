@@ -18,7 +18,7 @@ export type SkillId =
   | 'mimic'
   | 'hit';
 
-export type LevelId = 'prologue' | 'phase01';
+export type LevelId = 'prologue' | 'phase01' | 'phase03' | 'phase04';
 
 export interface Vec2 {
   x: number;
@@ -47,7 +47,9 @@ export type ObstacleKind =
   | 'newsstand'
   | 'van'
   | 'brickWall'
-  | 'trashBin';
+  | 'trashBin'
+  | 'water'
+  | 'log';
 
 export interface ObstacleDef extends Rect2D {
   id: string;
@@ -68,7 +70,21 @@ export interface ObstacleDef extends Rect2D {
   metalNoise?: boolean;
 }
 
-export type InteractableKind = 'stone' | 'sign' | 'hideSpot' | 'parent';
+export type InteractableKind =
+  | 'stone'
+  | 'sign'
+  | 'hideSpot'
+  | 'parent'
+  /** Muro com eco: aqui a imitação de sirene funciona. */
+  | 'echoSpot'
+  /** Objetos acionados com BATER. */
+  | 'alarmCar'
+  | 'bikeBell'
+  /** Ponto invisível que só mostra uma dica quando a criança chega perto. */
+  | 'prompt'
+  /** Apenas visuais (sem colisão). */
+  | 'bridge'
+  | 'steppingStone';
 
 export interface InteractableDef {
   id: string;
@@ -81,6 +97,9 @@ export interface InteractableDef {
   parentVariant?: 'mom' | 'dad';
   noiseBoost?: boolean;
   collected?: boolean;
+  /** Palavra e dica mostradas na faixa quando a criança chega perto. */
+  promptWordKey?: string;
+  promptText?: string;
 }
 
 export interface StreetLightDef {
@@ -97,7 +116,7 @@ export interface StreetLightDef {
 
 export interface EnemyDef {
   id: string;
-  kind: 'thief';
+  kind: 'thief' | 'van' | 'kidnapper' | 'wolf';
   name: string;
   waypoints: Vec2[];
   patrolSpeed: number;
@@ -107,9 +126,27 @@ export interface EnemyDef {
   visionHalfAngleRad: number;
   hearingRadius: number;
   startIndex?: number;
+  /** Multiplica a velocidade com que o inimigo percebe a criança (padrão 1). */
+  alertRate?: number;
+  /** Segundos parado em cada ponto da ronda (padrão 0.65). */
+  waypointWait?: number;
+  /** Quanto vira para os lados enquanto está parado (padrão 0.7). */
+  scanAmplitude?: number;
+  /** Segundos procurando no lugar do barulho (padrão 3.6). */
+  investigateWait?: number;
+  /** Nunca sai da ronda para investigar (ex.: van, que só anda na pista). */
+  staysOnRoute?: boolean;
+  /** Encostar no inimigo a esta distância conta como ser achado. */
+  contactRadius?: number;
+  /** Em vez de achar na hora, persegue por estes segundos e depois perde o rastro. */
+  chaseSeconds?: number;
+  /** Foge ao ouvir sirene ou alarme. */
+  scaredBySiren?: boolean;
+  fleeTo?: Vec2;
+  fleeSpeed?: number;
 }
 
-export type EnemyState = 'patrol' | 'investigate' | 'chase';
+export type EnemyState = 'patrol' | 'investigate' | 'chase' | 'flee' | 'rest';
 
 export interface EnemyRuntime {
   def: EnemyDef;
@@ -126,6 +163,8 @@ export interface EnemyRuntime {
   path: Vec2[];
   stuckTimer: number;
   lastPos: Vec2;
+  /** Tempo restante do estado atual (perseguir, fugir ou descansar). */
+  stateTimer: number;
 }
 
 export interface SoundWave {
@@ -201,11 +240,15 @@ export interface LevelDef {
   streetLights: StreetLightDef[];
   enemies: EnemyDef[];
   activeSkills: SkillId[];
+  /** Som feito pela habilidade IMITAR nesta fase. */
+  mimicSound?: 'siren';
   wordKeys: string[];
   introSpeech: string;
   introBannerWordKey: string;
   hintText: string;
   caughtHint: string;
+  caughtTitle?: string;
+  caughtEmoji?: string;
   showBeacon: boolean;
   beaconZ: number;
   diaryEntry?: DiaryEntry;
