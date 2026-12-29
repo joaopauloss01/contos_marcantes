@@ -1616,6 +1616,7 @@ body.lite-gfx .title-card {
     font-size: 0.72rem;
     gap: 5px;
     padding: 0 2px;
+    white-space: nowrap;
   }
 
   .literacy-banner {
@@ -1630,6 +1631,8 @@ body.lite-gfx .title-card {
   .banner-word {
     font-size: 0.92rem;
     gap: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .banner-sub {
@@ -1703,6 +1706,11 @@ body.lite-gfx .title-card {
     gap: 6px;
   }
 
+  .beacon-progress {
+    white-space: nowrap;
+    font-size: 0.8rem;
+  }
+
   .portrait-badge {
     width: 30px;
     height: 30px;
@@ -1723,6 +1731,7 @@ body.lite-gfx .title-card {
 
   .banner-word {
     font-size: 0.95rem;
+    white-space: nowrap;
   }
 
   .banner-sub {
@@ -1737,6 +1746,10 @@ body.lite-gfx .title-card {
   .joystick-knob {
     width: 38px;
     height: 38px;
+  }
+
+  .skill-key {
+    display: none;
   }
 
   .skill-bar {
