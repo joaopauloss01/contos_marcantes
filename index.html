@@ -82,6 +82,31 @@
             </div>
           </div>
 
+          <div class="difficulty-group">
+            <div class="difficulty-header">
+              <span class="picker-label">Dificuldade e IA</span>
+              <span id="difficulty-hint" class="difficulty-hint">Aventureiro — equilíbrio ideal (padrão)</span>
+            </div>
+            <div class="difficulty-row" role="radiogroup" aria-label="Nível de dificuldade">
+              <button type="button" class="diff-btn" data-difficulty="easy">
+                <span class="diff-emoji" aria-hidden="true">🌱</span>
+                <span>Fácil</span>
+              </button>
+              <button type="button" class="diff-btn active" data-difficulty="normal">
+                <span class="diff-emoji" aria-hidden="true">⭐</span>
+                <span>Normal</span>
+              </button>
+              <button type="button" class="diff-btn" data-difficulty="hard">
+                <span class="diff-emoji" aria-hidden="true">🔥</span>
+                <span>Desafiador</span>
+              </button>
+              <button type="button" class="diff-btn" data-difficulty="master">
+                <span class="diff-emoji" aria-hidden="true">👑</span>
+                <span>Mestre</span>
+              </button>
+            </div>
+          </div>
+
           <label class="voice-opt-row">
             <input id="chk-browser-voice" type="checkbox" />
             <span>Voz temporária do navegador (desligada por padrão — áudios MP3 ativos)</span>
