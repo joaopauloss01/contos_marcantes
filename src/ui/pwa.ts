@@ -1,4 +1,5 @@
 import { getGraphicsMode, isMobileDevice, setGraphicsMode, syncGraphicsBodyClass } from '../render/graphicsConfig';
+import { voicePlayer } from '../render/voicePlayer';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -17,11 +18,25 @@ export function setupPwaAndMobileUi(onGraphicsChanged: () => void): void {
 
   if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {
-        // Ignora silenciosamente se SW for bloqueado em preview local
-      });
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => {
+          // Procura versão nova ao abrir (o navegador sozinho demora) e ao voltar para o app
+          void reg.update().catch(() => {});
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') void reg.update().catch(() => {});
+          });
+        })
+        .catch(() => {
+          // Ignora silenciosamente se SW for bloqueado em preview local
+        });
     });
   }
+
+  // Ao sair do app, a fala não pode continuar tocando com a tela apagada
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') voicePlayer.stop();
+  });
 
   // ---- Instalação PWA ----
   const installBtn = document.getElementById('btn-install-pwa') as HTMLButtonElement | null;
