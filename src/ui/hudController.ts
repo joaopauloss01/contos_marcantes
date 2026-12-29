@@ -1,26 +1,24 @@
-import { PHASE_01_THIEVES } from '../core/levels/phase01_thieves';
-import { PHASE_02_MAD_DOG } from '../core/levels/phase02_mad_dog';
+import { getNextPhase, PHASES } from '../core/levels';
 import { getWord, renderSyllableBadgeHTML, renderWordHTML } from '../core/literacy';
 import type {
   BackpackColor,
-  DiaryEntry,
   GameSnapshot,
-  LevelId,
+  LevelDef,
   ProtagonistId,
   ReadingLevel,
   SaveState,
   SkillId,
 } from '../core/types';
 import type { GameEngine } from '../game/gameEngine';
+import { Epilogue } from './epilogue';
 
-const DIARY_ENTRIES: Record<number, DiaryEntry | undefined> = {
-  1: PHASE_01_THIEVES.diaryEntry,
-  2: PHASE_02_MAD_DOG.diaryEntry,
-};
+/** Ex.: "Fase 3: Os Sequestradores" */
+const phaseLabel = (level: LevelDef): string =>
+  `Fase ${level.number}: ${level.diaryEntry?.title ?? level.title}`;
 
 /**
  * Controla toda a camada de interface:
- * - Tela inicial (com Fase 1 e Fase 2);
+ * - Tela inicial (com um botão por fase);
  * - HUD educativo e Joystick Virtual 360° multitouch para celular;
  * - Modal de Susto Lúdico contextual;
  * - Diário de Coragem multi-página.
@@ -66,13 +64,75 @@ export class HudController {
   private lastRenderedBannerKey = '';
   private lastReadingLevel: ReadingLevel = 'syllables';
 
+  private readonly epilogue: Epilogue;
+  private epilogueBtn: HTMLButtonElement | null = null;
+
   constructor(private readonly engine: GameEngine) {
+    this.epilogue = new Epilogue(engine, () => this.engine.goToTitle());
     this.bindEvents();
     this.bindJoystick();
     this.engine.subscribe((snap, save) => this.render(snap, save));
   }
 
+  /** Cria os botões da tela inicial e as abas do Diário das fases que ainda não estão no index.html. */
+  private buildPhaseButtons(): void {
+    const row = document.querySelector('.title-actions-phases');
+    const tabs = document.querySelector('.diary-tabs');
+    for (const level of PHASES) {
+      if (row && !document.getElementById(`btn-start-phase${level.number}`)) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = `btn-start-phase${level.number}`;
+        btn.className = 'btn-ghost';
+        btn.textContent = `${level.diaryEntry?.badgeEmoji ?? '▶'} ${phaseLabel(level)}`;
+        btn.addEventListener('click', () => this.playPhase(level));
+        row.appendChild(btn);
+      }
+      if (tabs && !tabs.querySelector(`[data-diary-page="${level.number}"]`)) {
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.className = 'diary-tab';
+        tab.dataset.diaryPage = String(level.number);
+        tab.textContent = `${level.number}. ${level.diaryEntry?.title.replace(/^Os? /, '') ?? level.title}`;
+        tabs.appendChild(tab);
+      }
+    }
+    if (row) {
+      this.epilogueBtn = document.createElement('button');
+      this.epilogueBtn.type = 'button';
+      this.epilogueBtn.id = 'btn-epilogue';
+      this.epilogueBtn.className = 'btn-secondary hidden';
+      this.epilogueBtn.textContent = '🏠 Final: A Delegacia';
+      this.epilogueBtn.addEventListener('click', () => this.openEpilogue());
+      row.appendChild(this.epilogueBtn);
+    }
+  }
+
+  /** Última fase concluída: a história pode continuar na Delegacia. */
+  private isStoryComplete(save: SaveState | null): boolean {
+    return save?.completedPhases.includes(PHASES[PHASES.length - 1].number) ?? false;
+  }
+
+  private openEpilogue(): void {
+    if (!this.lastSave) return;
+    this.diaryOpenManual = false;
+    this.modalDiary.classList.add('hidden');
+    this.epilogue.open(this.lastSave);
+  }
+
+  private diaryLevel(): LevelDef {
+    return PHASES.find((l) => l.number === this.activeDiaryPage) ?? PHASES[0];
+  }
+
+  private playPhase(level: LevelDef): void {
+    this.diaryOpenManual = false;
+    this.modalDiary.classList.add('hidden');
+    this.engine.startLevel(level.id);
+  }
+
   private bindEvents(): void {
+    this.buildPhaseButtons();
+
     document.querySelectorAll<HTMLButtonElement>('[data-protagonist]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.protagonist as ProtagonistId;
@@ -156,6 +216,10 @@ export class HudController {
     document.getElementById('btn-skill-jump')?.addEventListener('click', () => this.engine.triggerJump());
     document.getElementById('btn-skill-throw')?.addEventListener('click', () => this.engine.triggerThrowButton());
 
+    (['whistle', 'mimic', 'hit'] as const).forEach((skill) => {
+      document.getElementById(`btn-skill-${skill}`)?.addEventListener('click', () => this.engine.useSkill(skill));
+    });
+
     // Modal Susto Lúdico
     document.getElementById('btn-retry-caught')?.addEventListener('click', () => this.engine.restartLevel());
     document.getElementById('btn-caught-menu')?.addEventListener('click', () => this.engine.goToTitle());
@@ -175,18 +239,11 @@ export class HudController {
       this.modalDiary.classList.add('hidden');
     });
     this.diaryNextBtn.addEventListener('click', () => {
-      this.diaryOpenManual = false;
-      this.modalDiary.classList.add('hidden');
-      const next = this.lastSnapshot?.level.nextLevelId;
-      if (next) this.engine.startLevel(next);
-      else this.engine.startLevel('phase02');
+      const next = getNextPhase(this.diaryLevel());
+      if (next) this.playPhase(next);
+      else this.openEpilogue();
     });
-    document.getElementById('btn-diary-replay')?.addEventListener('click', () => {
-      this.diaryOpenManual = false;
-      this.modalDiary.classList.add('hidden');
-      const id: LevelId = this.activeDiaryPage === 2 ? 'phase02' : 'phase01';
-      this.engine.startLevel(id);
-    });
+    document.getElementById('btn-diary-replay')?.addEventListener('click', () => this.playPhase(this.diaryLevel()));
     document.getElementById('btn-diary-menu')?.addEventListener('click', () => {
       this.diaryOpenManual = false;
       this.modalDiary.classList.add('hidden');
@@ -283,6 +340,7 @@ export class HudController {
       this.dangerVignette.style.opacity = '0';
     }
 
+    this.epilogueBtn?.classList.toggle('hidden', !this.isStoryComplete(save));
     this.titleScreen.classList.toggle('hidden', snap.screen !== 'title');
     this.hud.classList.toggle('hidden', snap.screen !== 'playing');
     this.modalCaught.classList.toggle('hidden', snap.screen !== 'caught');
@@ -332,9 +390,9 @@ export class HudController {
       run: { id: 'lbl-run', wordKey: 'correr' },
       jump: { id: 'lbl-jump', wordKey: 'pular' },
       throw: { id: 'lbl-throw', wordKey: 'jogar' },
-      whistle: { id: 'lbl-whistle', wordKey: 'aqui' },
-      mimic: { id: 'lbl-mimic', wordKey: 'aqui' },
-      hit: { id: 'lbl-hit', wordKey: 'aqui' },
+      whistle: { id: 'lbl-whistle', wordKey: 'assobiar' },
+      mimic: { id: 'lbl-mimic', wordKey: 'imitar' },
+      hit: { id: 'lbl-hit', wordKey: 'bater' },
     };
 
     document.querySelectorAll<HTMLButtonElement>('.skill-btn').forEach((btn) => {
@@ -344,6 +402,9 @@ export class HudController {
       const lbl = document.getElementById(meta.id);
       if (lbl) lbl.innerHTML = renderSyllableBadgeHTML(meta.wordKey, profile.readingLevel);
     });
+
+    const mimicEmoji = document.querySelector('#btn-skill-mimic .skill-emoji');
+    if (mimicEmoji) mimicEmoji.textContent = snap.level.mimicEmoji ?? '🚨';
 
     document.getElementById('btn-skill-crouch')?.classList.toggle('active', snap.crouching);
     document.getElementById('btn-skill-sneak')?.classList.toggle('active', snap.sneaking);
@@ -360,6 +421,9 @@ export class HudController {
     } else if (snap.heldItem === 'stick') {
       this.hudHandIcon.textContent = '🪵';
       this.hudHandWord.innerHTML = renderSyllableBadgeHTML('graveto', profile.readingLevel);
+    } else if (snap.heldItem === 'can') {
+      this.hudHandIcon.textContent = '🥫';
+      this.hudHandWord.innerHTML = renderSyllableBadgeHTML('lata', profile.readingLevel);
     } else if (snap.heldItem === 'stone') {
       this.hudHandIcon.textContent = '🪨';
       this.hudHandWord.innerHTML = renderSyllableBadgeHTML('pedra', profile.readingLevel);
@@ -369,56 +433,44 @@ export class HudController {
     }
 
     if (snap.screen === 'caught') {
-      if (snap.level.id === 'phase02') {
-        this.caughtEmoji.textContent = '🐕😮';
-        this.caughtTitle.textContent = 'Opa! O cachorro te alcançou!';
-      } else {
-        this.caughtEmoji.textContent = '🔦😮';
-        this.caughtTitle.textContent = 'Opa! A lanterna te achou!';
-      }
+      this.caughtEmoji.textContent = snap.level.caughtEmoji ?? '🔦😮';
+      this.caughtTitle.textContent = snap.level.caughtTitle ?? 'Opa! A lanterna te achou!';
       this.caughtTip.textContent = snap.level.caughtHint;
     }
   }
 
   private renderDiary(): void {
     const save = this.lastSave;
-    const entry = DIARY_ENTRIES[this.activeDiaryPage];
+    const page = this.diaryLevel();
+    const entry = page.diaryEntry;
     if (!save || !entry) return;
 
     document.querySelectorAll<HTMLButtonElement>('[data-diary-page]').forEach((tab) => {
       const p = Number(tab.dataset.diaryPage);
-      tab.classList.toggle('active', p === this.activeDiaryPage);
+      tab.classList.toggle('active', p === page.number);
+      if (p === page.number && tab.parentElement) {
+        // No próximo quadro, porque o Diário ainda pode estar escondido agora
+        const strip = tab.parentElement;
+        requestAnimationFrame(() => (strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - 40));
+      }
       tab.classList.toggle('unlocked', save.unlockedDiaryPhases.includes(p));
     });
 
-    const unlocked = save.unlockedDiaryPhases.includes(this.activeDiaryPage);
+    const unlocked = save.unlockedDiaryPhases.includes(page.number);
     const level = save.profile.readingLevel;
-    this.diaryStamp.textContent = unlocked
-      ? `Página ${this.activeDiaryPage} de 11 • Conquistada!`
-      : `Página ${this.activeDiaryPage} de 11 • Bloqueada`;
+    this.diaryStamp.textContent = `Página ${page.number} de ${page.totalPhases} • ${unlocked ? 'Conquistada!' : 'Bloqueada'}`;
 
     // Botão Próxima Fase
-    if (this.lastSnapshot?.screen === 'victory' && this.lastSnapshot.level.nextLevelId === 'phase02') {
-      this.diaryNextBtn.textContent = '▶ Fase 2: Cachorro Louco';
-      this.diaryNextBtn.classList.remove('hidden');
-    } else if (this.activeDiaryPage === 1 && unlocked) {
-      this.diaryNextBtn.textContent = '▶ Jogar Fase 2: Cachorro Louco';
-      this.diaryNextBtn.classList.remove('hidden');
-    } else {
-      this.diaryNextBtn.classList.add('hidden');
-    }
-
-    this.diaryTeaser.innerHTML =
-      this.activeDiaryPage === 1
-        ? 'Próxima fase disponível: <strong>Fase 2 — O Cachorro Louco</strong> 🐕'
-        : 'Próxima fase em breve: <strong>Fase 3 — Os Sequestradores</strong> 🚐';
+    const next = getNextPhase(page);
+    this.diaryNextBtn.classList.toggle('hidden', !unlocked);
+    this.diaryNextBtn.textContent = next ? `▶ ${phaseLabel(next)}` : '🏠 Entrar na Delegacia';
+    this.diaryTeaser.textContent = '';
 
     if (!unlocked) {
-      const phaseTitle = this.activeDiaryPage === 1 ? 'Fase 1 — Os Ladrões da Rua' : 'Fase 2 — O Cachorro Louco';
       this.diaryContent.innerHTML = `
         <div class="diary-locked">
           <div style="font-size:2.4rem;margin-bottom:8px;">🔒</div>
-          <p>Conclua a <strong>${phaseTitle}</strong> para desbloquear esta figurinha, as palavras aprendidas e a dica de segurança!</p>
+          <p>Conclua a <strong>${page.title}</strong> para desbloquear a figurinha, as palavras aprendidas e a dica de segurança!</p>
         </div>
       `;
       this.diaryVictoryActions.classList.toggle('hidden', true);

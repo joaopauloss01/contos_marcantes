@@ -18,8 +18,9 @@ export type SkillId =
   | 'mimic'
   | 'hit';
 
-export type LevelId = 'prologue' | 'phase01' | 'phase02';
-export type ThrowableKind = 'stone' | 'bone' | 'stick';
+export type LevelId = 'prologue' | 'phase01' | 'phase02' | 'phase03' | 'phase04' | 'phase05' | 'phase06'
+  | 'phase07' | 'phase08' | 'phase09' | 'phase10' | 'phase11';
+export type ThrowableKind = 'stone' | 'bone' | 'stick' | 'can';
 
 export interface Vec2 {
   x: number;
@@ -49,9 +50,19 @@ export type ObstacleKind =
   | 'van'
   | 'brickWall'
   | 'trashBin'
+  | 'water'
   | 'doghouse'
   | 'lowFence'
-  | 'log';
+  | 'log'
+  | 'pipe'
+  | 'hayBale'
+  | 'coop'
+  | 'workbench'
+  | 'tarp'
+  | 'cart'
+  | 'hydrant'
+  | 'statue'
+  | 'station';
 
 export interface ObstacleDef extends Rect2D {
   id: string;
@@ -64,6 +75,8 @@ export interface ObstacleDef extends Rect2D {
   lowCover: boolean;
   /** Quando true, a criança pode pular por cima (ex.: cercas baixas, troncos). */
   jumpable?: boolean;
+  /** Quando true, a criança passa por baixo se estiver abaixada (bancadas, lonas). Os inimigos não passam. */
+  crawlable?: boolean;
   /** Rótulo educativo opcional mostrado ao se aproximar. */
   labelWordKey?: string;
   /** Rotação visual opcional em radianos (alinhada ao AABB). */
@@ -72,7 +85,73 @@ export interface ObstacleDef extends Rect2D {
   metalNoise?: boolean;
 }
 
-export type InteractableKind = 'stone' | 'bone' | 'stick' | 'sign' | 'hideSpot' | 'parent';
+export type InteractableKind =
+  | 'stone'
+  | 'bone'
+  | 'stick'
+  | 'can'
+  | 'sign'
+  | 'hideSpot'
+  | 'parent'
+  /** Muro com eco: aqui a imitação de sirene funciona. */
+  | 'echoSpot'
+  /** Objetos acionados com BATER. */
+  | 'alarmCar'
+  | 'bikeBell'
+  /** Ponto invisível que só mostra uma dica quando a criança chega perto. */
+  | 'prompt'
+  | 'canStack'
+  | 'lightSwitch'
+  | 'cartHandle'
+  | 'valve'
+  | 'candle'
+  | 'alarmButton'
+  /** Esconderijos: abaixada aqui, a criança some de vista por completo. */
+  | 'bigBox'
+  | 'shelter'
+  /** Apenas visuais (sem colisão). */
+  | 'shield'
+  | 'stairs'
+  | 'bridge'
+  | 'steppingStone';
+
+export type PhaseSoundId =
+  | 'whistle' | 'siren' | 'alarm' | 'bell' | 'howl' | 'meow' | 'goat' | 'crow' | 'clang'
+  | 'switchOn' | 'freeze' | 'roll' | 'squeak' | 'growl' | 'puff' | 'chime' | 'listen' | 'beam';
+
+/** Quem é atingido por uma habilidade. Sem `ids`, vale para todos; sem `radius`, em qualquer distância. */
+export interface EnemyReach {
+  seconds: number;
+  radius?: number;
+  ids?: string[];
+}
+
+/** O que acontece quando a criança assobia, imita um som ou bate em um objeto. */
+export interface SkillEffect {
+  sound: PhaseSoundId;
+  label: string;
+  color: string;
+  /** Alcance da onda sonora. */
+  radius: number;
+  /** Os inimigos no alcance vão investigar o som. */
+  attracts: boolean;
+  /** Onde o barulho acontece, se não for no próprio lugar (ex.: lata que rola para longe). */
+  soundAt?: Vec2;
+  /** Põe para correr até `fleeTo`. */
+  scares?: EnemyReach;
+  /** Deixa parado e sem procurar (corvos distraídos, Bolha congelada). */
+  pauses?: EnemyReach;
+  /** Empurra um obstáculo para outro lugar (carrinho de caixas). */
+  movesObstacle?: { id: string } & Rect2D;
+  /** Segundos de animação do objeto. */
+  propSeconds?: number;
+  /** Só funciona uma vez e conta para abrir a saída (`exitNeeds`). */
+  once?: boolean;
+  wordKey: string;
+  text: string;
+  /** Dica quando `scares`/`pauses` não alcança ninguém. */
+  missText?: string;
+}
 
 export interface InteractableDef {
   id: string;
@@ -85,12 +164,19 @@ export interface InteractableDef {
   parentVariant?: 'mom' | 'dad';
   noiseBoost?: boolean;
   collected?: boolean;
+  /** Palavra e dica mostradas na faixa quando a criança chega perto. */
+  promptWordKey?: string;
+  promptText?: string;
+  /** O que BATER faz neste objeto. */
+  hit?: SkillEffect;
+  /** Uma pedra que cai perto também aciona o objeto (velas). */
+  stoneActivates?: boolean;
 }
 
 /** Armadilha sonora de chão (folhas secas estalam, poças espirram). */
 export interface GroundHazardDef {
   id: string;
-  kind: 'leaves' | 'puddle';
+  kind: 'leaves' | 'puddle' | 'cans' | 'slime' | 'rune' | 'bait';
   x: number;
   z: number;
   radius: number;
@@ -111,7 +197,8 @@ export interface StreetLightDef {
 
 export interface EnemyDef {
   id: string;
-  kind: 'thief' | 'dog';
+  kind: 'thief' | 'dog' | 'van' | 'kidnapper' | 'wolf'
+    | 'rat' | 'sackman' | 'chupacabra' | 'lurer' | 'blob' | 'wizard' | 'crow' | 'probe' | 'ufo';
   name: string;
   waypoints: Vec2[];
   patrolSpeed: number;
@@ -121,12 +208,40 @@ export interface EnemyDef {
   visionHalfAngleRad: number;
   hearingRadius: number;
   startIndex?: number;
+  /** Multiplica a velocidade com que o inimigo percebe a criança (padrão 1). */
+  alertRate?: number;
+  /** Segundos parado em cada ponto da ronda (padrão 0.65). */
+  waypointWait?: number;
+  /** Quanto vira para os lados enquanto está parado (padrão 0.7). */
+  scanAmplitude?: number;
+  /** Segundos procurando no lugar do barulho (padrão 3.6). */
+  investigateWait?: number;
+  /** Nunca sai da ronda para investigar (ex.: van, que só anda na pista). */
+  staysOnRoute?: boolean;
+  /** Encostar no inimigo a esta distância conta como ser achado. */
+  contactRadius?: number;
+  /** Em vez de achar na hora, persegue por estes segundos e depois perde o rastro. */
+  chaseSeconds?: number;
+  /** Som, palavra e aviso quando começa a perseguir e quando desiste. */
+  chaseSound?: PhaseSoundId;
+  restWordKey?: string;
+  restText?: string;
+  /** Ao perceber a criança, chama este inimigo em vez de achá-la (corvos, sondas). */
+  calls?: string;
+  callText?: string;
+  /** Voa por cima dos obstáculos. */
+  flies?: boolean;
+  /** Para e escuta: quem se mexer por perto enquanto a orelha está acesa é ouvido. */
+  listen?: { every: number; lasts: number; radius: number };
+  /** Para onde corre quando se assusta. */
+  fleeTo?: Vec2;
+  fleeSpeed?: number;
   scale?: number;
   /** Segundos que o inimigo fica distraído com um osso/graveto arremessado. */
   distractDuration?: number;
 }
 
-export type EnemyState = 'patrol' | 'investigate' | 'chase';
+export type EnemyState = 'patrol' | 'investigate' | 'chase' | 'flee' | 'rest';
 
 export interface EnemyRuntime {
   def: EnemyDef;
@@ -143,10 +258,15 @@ export interface EnemyRuntime {
   path: Vec2[];
   stuckTimer: number;
   lastPos: Vec2;
+  /** Tempo restante do estado atual (perseguir, fugir ou descansar). */
+  stateTimer: number;
   /** True quando está roendo/cheirando um osso ou graveto arremessado. */
   distractedByTreat: boolean;
   /** Timer para perder o rastro quando a criança quebra a linha de visão na perseguição. */
   loseSightTimer: number;
+  /** Escuta atenta (Monstro do Saco). */
+  listening: boolean;
+  listenTimer: number;
 }
 
 export interface SoundWave {
@@ -211,7 +331,7 @@ export interface LevelDef {
   title: string;
   subtitle: string;
   mode: 'sunset' | 'night';
-  groundStyle: 'park' | 'street' | 'yard';
+  groundStyle: 'park' | 'street' | 'yard' | 'tunnel' | 'cobble' | 'concrete' | 'courtyard' | 'field';
   bounds: LevelBounds;
   spawn: Vec2;
   spawnFacing: number;
@@ -222,11 +342,26 @@ export interface LevelDef {
   streetLights: StreetLightDef[];
   enemies: EnemyDef[];
   activeSkills: SkillId[];
+  whistle?: SkillEffect;
+  mimic?: SkillEffect;
+  /** Emoji do botão IMITAR (padrão: sirene). */
+  mimicEmoji?: string;
+  /** Quando true, IMITAR só funciona no muro com eco. */
+  mimicNeedsEcho?: boolean;
+  /** Avisos do arremesso (padrão: textos da Fase 1). */
+  throwText?: string;
+  throwLandText?: string;
+  /** Objetos que precisam ser acionados para abrir a saída, e o aviso quando abre. */
+  exitNeeds?: string[];
+  exitOpenText?: string;
+  exitClosedText?: string;
   wordKeys: string[];
   introSpeech: string;
   introBannerWordKey: string;
   hintText: string;
   caughtHint: string;
+  caughtTitle?: string;
+  caughtEmoji?: string;
   showBeacon: boolean;
   beaconZ: number;
   nextLevelId?: LevelId;

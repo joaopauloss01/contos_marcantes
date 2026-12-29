@@ -1,6 +1,5 @@
+import { LEVELS } from '../core/levels';
 import { PHASE_01_THIEVES } from '../core/levels/phase01_thieves';
-import { PHASE_02_MAD_DOG } from '../core/levels/phase02_mad_dog';
-import { PROLOGUE_LEVEL } from '../core/levels/prologue';
 import { getWord } from '../core/literacy';
 import {
   buildNavGrid,
@@ -16,21 +15,27 @@ import {
   type NavGrid,
 } from '../core/physics2d';
 import type {
+  EnemyReach,
   EnemyRuntime,
   GameSnapshot,
   LevelDef,
   LevelId,
   PlayerProfile,
   PrologueStage,
+  Rect2D,
   SaveState,
+  SkillId,
   SoundWave,
   ThrowableKind,
   ThrownObject,
   Vec2,
 } from '../core/types';
 import { SceneManager, type ParentAnimState } from '../render/sceneManager';
+import { phaseSounds, playPhaseSound } from '../render/phaseSounds';
 import { soundFX } from '../render/soundFX';
 import { voicePlayer } from '../render/voicePlayer';
+import { HAZARDS } from './hazards';
+import { PhaseActions } from './phaseActions';
 
 const STORAGE_KEY = 'contos_marcantes_save_v2';
 
@@ -46,12 +51,6 @@ const DEFAULT_SAVE: SaveState = {
   },
   unlockedDiaryPhases: [],
   completedPhases: [],
-};
-
-const LEVELS: Record<LevelId, LevelDef> = {
-  prologue: PROLOGUE_LEVEL,
-  phase01: PHASE_01_THIEVES,
-  phase02: PHASE_02_MAD_DOG,
 };
 
 export type SnapshotListener = (snapshot: GameSnapshot, save: SaveState) => void;
@@ -77,6 +76,9 @@ export class GameEngine {
   private aimingThrow = false;
   private mouseGroundTarget: Vec2 | null = null;
   private hiddenInCover = false;
+  /** Abaixada dentro de uma caixa ou embaixo de um brinquedo: ninguém vê. */
+  private hideoutId: string | null = null;
+  private playerMoving = false;
   private idleTimer = 0;
   private stepSoundTimer = 0;
   private hazardSoundTimer = 0;
@@ -107,6 +109,22 @@ export class GameEngine {
   private virtualInput: Vec2 = { x: 0, z: 0 };
   /** Toggle de correr no celular/toque (permite correr usando só o polegar no joystick). */
   private virtualRunActive = false;
+
+  private readonly phaseActions = new PhaseActions({
+    getLevel: () => this.level,
+    getPlayerPos: () => this.playerPos,
+    setBanner: (wordKey, text) => {
+      this.bannerWordKey = wordKey;
+      this.bannerCustomText = text;
+      this.emit();
+    },
+    emitSound: (at, radius, color, label, attracts) =>
+      this.spawnSoundWave(at.x, at.z, radius, color, attracts ? 'player' : 'enemy', label),
+    affectEnemies: (mode, reach, from) => this.affectEnemies(mode, reach, from),
+    activateProp: (id, seconds) => this.sceneManager.activateProp(id, seconds),
+    moveObstacle: (id, to) => this.moveObstacle(id, to),
+    openExit: () => this.openExit(),
+  });
 
   constructor(container: HTMLElement) {
     this.save = this.loadSave();
@@ -162,13 +180,8 @@ export class GameEngine {
     this.screen = 'playing';
     this.loadLevelInternal(LEVELS[levelId], false);
     this.emit();
-    const clipId =
-      levelId === 'prologue'
-        ? 'prologue_intro'
-        : levelId === 'phase02'
-        ? 'phase02_intro'
-        : 'phase01_intro';
-    voicePlayer.playClip(clipId, {
+    if (this.level.enemies.some((e) => e.kind === 'wolf')) phaseSounds.playHowl();
+    voicePlayer.playClip(`${levelId}_intro`, {
       audioEnabled: this.save.profile.audioEnabled,
       allowBrowserFallback: this.save.profile.browserVoiceFallback,
       fallbackText: this.level.introSpeech,
@@ -250,16 +263,26 @@ export class GameEngine {
     this.emit();
   }
 
-  public triggerThrowButton(): void {
+  /** ASSOBIAR, IMITAR e BATER (ver phaseActions.ts). */
+  public useSkill(skill: SkillId): void {
     if (this.screen !== 'playing') return;
     soundFX.unlock();
+    this.phaseActions.use(skill);
+  }
+
+  public triggerThrowButton(): void {
+    if (this.screen !== 'playing' || !this.level.activeSkills.includes('throw')) return;
+    soundFX.unlock();
     if (!this.heldItem) {
-      const hintWord = this.level.id === 'phase02' ? 'osso' : 'pedra';
+      const hasCans = this.level.interactables.some((i) => i.kind === 'can');
+      const hintWord = this.level.id === 'phase02' ? 'osso' : hasCans ? 'lata' : 'pedra';
       this.bannerWordKey = hintWord;
       this.bannerCustomText =
         this.level.id === 'phase02'
           ? 'Procure um OS-SO ou GRA-VE-TO brilhante!'
-          : 'Procure uma PE-DRA brilhante!';
+          : hasCans
+            ? 'Procure uma LA-TA brilhante!'
+            : 'Procure uma PE-DRA brilhante!';
       this.emit();
       return;
     }
@@ -270,11 +293,20 @@ export class GameEngine {
       soundFX.playClick();
       this.bannerWordKey = 'jogar';
       this.bannerCustomText =
-        this.heldItem === 'stone'
+        this.heldItem === 'stone' || this.heldItem === 'can'
           ? 'Toque no chão (perto da lixeira faz mais barulho!)'
           : 'Toque longe da saída ou em JO-GAR de novo!';
       this.emit();
     }
+  }
+
+  /** Fala do Epílogo (mesmas regras de áudio das fases). */
+  public playStoryClip(clipId: string, fallbackText: string): void {
+    voicePlayer.playClip(clipId, {
+      audioEnabled: this.save.profile.audioEnabled,
+      allowBrowserFallback: this.save.profile.browserVoiceFallback,
+      fallbackText,
+    });
   }
 
   public speakWord(wordKey: string): void {
@@ -316,7 +348,8 @@ export class GameEngine {
   }
 
   private loadLevelInternal(level: LevelDef, isTitlePreview: boolean): void {
-    this.level = level;
+    // Cópia rasa: empurrar o carrinho troca um obstáculo sem mexer nos dados da fase
+    this.level = { ...level, obstacles: [...level.obstacles] };
     this.navGrid = buildNavGrid(level.bounds, level.obstacles, 1.0, 0.52);
     this.sceneManager.loadLevel(
       level,
@@ -343,7 +376,10 @@ export class GameEngine {
     this.heldItem = null;
     this.aimingThrow = false;
     this.hiddenInCover = false;
+    this.hideoutId = null;
+    this.playerMoving = false;
     this.idleTimer = 0;
+    this.phaseActions.reset();
     this.hazardSoundTimer = 0;
     this.collectedPickups.clear();
     this.soundWaves = [];
@@ -390,6 +426,9 @@ export class GameEngine {
         lastPos: { x: start.x, z: start.z },
         distractedByTreat: false,
         loseSightTimer: 0,
+        listening: false,
+        listenTimer: 0,
+        stateTimer: 0,
       };
     });
   }
@@ -449,6 +488,12 @@ export class GameEngine {
         } else {
           this.triggerThrowButton();
         }
+      } else if (code === 'KeyV') {
+        this.useSkill('whistle');
+      } else if (code === 'KeyG') {
+        this.useSkill('mimic');
+      } else if (code === 'KeyX') {
+        this.useSkill('hit');
       } else if (code === 'KeyR') {
         this.restartLevel();
       } else if (code === 'Escape' && this.aimingThrow) {
@@ -511,8 +556,8 @@ export class GameEngine {
     soundFX.playJump();
     this.bannerWordKey = 'jogar';
     this.bannerCustomText =
-      kind === 'stone'
-        ? 'Olhe os ladrões indo checar o barulho!'
+      kind === 'stone' || kind === 'can'
+        ? this.level.throwText ?? 'Olhe os ladrões indo checar o barulho!'
         : 'Olhe o cachorro correndo buscar!';
     this.emit();
   }
@@ -552,6 +597,9 @@ export class GameEngine {
     if (this.screen === 'playing' && this.idleTimer > 6.0) {
       if (this.level.id === 'prologue' && this.prologueStage === 'find_bush') {
         showGuideArrowTo = { x: -4.6, z: -6.1 };
+      } else if (!this.exitOpen && this.level.exitNeeds) {
+        const next = this.level.interactables.find((i) => this.level.exitNeeds?.includes(i.id) && !this.phaseActions.isDone(i.id));
+        if (next) showGuideArrowTo = { x: next.x, z: next.z };
       } else if (this.exitOpen) {
         showGuideArrowTo = { x: this.level.exitZone.x, z: this.level.exitZone.z };
       }
@@ -626,6 +674,7 @@ export class GameEngine {
 
   private updatePlaying(dt: number): void {
     this.elapsedTime += dt;
+    const crawling = this.crouching || this.isUnderCrawlable();
 
     if (this.jumpTimer > 0) {
       this.jumpTimer = Math.max(0, this.jumpTimer - dt);
@@ -645,12 +694,15 @@ export class GameEngine {
       this.stamina = Math.min(100, this.stamina + dt * 22);
     }
 
+    this.playerMoving = moving;
+
     if (moving) {
       this.idleTimer = 0;
       let speed = 4.2;
       if (this.crouching) speed = 2.6;
       else if (this.sneaking) speed = 2.25;
       else if (running) speed = 6.4;
+      if (this.jumpTimer <= 0 && this.isOnSlime()) speed *= 0.45;
 
       const candidate = {
         x: this.playerPos.x + moveVec.x * speed * dt,
@@ -661,7 +713,8 @@ export class GameEngine {
         0.42,
         this.level.obstacles,
         this.level.bounds,
-        this.jumpTimer > 0.05
+        this.jumpTimer > 0.05,
+        crawling
       );
       const targetAngle = Math.atan2(moveVec.x, moveVec.z);
       this.playerFacing = lerpAngle(this.playerFacing, targetAngle, dt * 12);
@@ -684,31 +737,22 @@ export class GameEngine {
         }
       }
 
-      // Armadilhas sonoras no chão (folhas secas / poças) — pulo ou SI-LÊN-CIO evitam o ruído!
+      // Armadilhas do chão (ver hazards.ts): o pulo evita todas, o SI-LÊN-CIO evita algumas
       if (this.hazardSoundTimer > 0) this.hazardSoundTimer -= dt;
-      if (
-        this.level.hazards &&
-        this.jumpTimer <= 0 &&
-        !this.sneaking &&
-        this.hazardSoundTimer <= 0
-      ) {
+      if (this.level.hazards && this.jumpTimer <= 0 && this.hazardSoundTimer <= 0) {
         for (const h of this.level.hazards) {
-          if (distance2D(this.playerPos, h) <= h.radius) {
-            this.hazardSoundTimer = 0.65;
-            if (h.kind === 'leaves') {
-              soundFX.playLeavesCrunch();
-              this.bannerWordKey = 'folhas';
-              this.bannerCustomText = 'CREC! Folhas secas! Use SI-LÊN-CIO (Q) ou PU-LE!';
-              this.spawnSoundWave(this.playerPos.x, this.playerPos.z, h.noiseRadius, '#f59e0b', 'hazard', 'CREC!');
-            } else {
-              soundFX.playWaterSplash();
-              this.bannerWordKey = 'poca';
-              this.bannerCustomText = 'SPLASH! Poça d’água! PU-LE por cima ou vá devagar!';
-              this.spawnSoundWave(this.playerPos.x, this.playerPos.z, h.noiseRadius, '#38bdf8', 'hazard', 'SPLASH!');
-            }
-            this.emit();
-            break;
+          if (distance2D(this.playerPos, h) > h.radius) continue;
+          const info = HAZARDS[h.kind];
+          if (this.sneaking && info.quietWhenSneaking) continue;
+          this.hazardSoundTimer = info.repeatSeconds;
+          info.play();
+          this.bannerWordKey = info.wordKey;
+          this.bannerCustomText = info.text;
+          if (info.noisy) {
+            this.spawnSoundWave(this.playerPos.x, this.playerPos.z, h.noiseRadius, info.color, 'hazard', info.label);
           }
+          this.emit();
+          break;
         }
       }
     } else {
@@ -723,11 +767,13 @@ export class GameEngine {
         0.42,
         this.level.obstacles,
         this.level.bounds,
-        false
+        false,
+        crawling
       );
     }
 
-    this.hiddenInCover = isActuallyShieldedFromEnemies(
+    this.updateHideout();
+    this.hiddenInCover = this.hideoutId !== null || isActuallyShieldedFromEnemies(
       this.playerPos,
       this.crouching,
       this.enemies,
@@ -738,7 +784,7 @@ export class GameEngine {
     if (!this.heldItem) {
       for (const item of this.level.interactables) {
         if (
-          (item.kind !== 'stone' && item.kind !== 'bone' && item.kind !== 'stick') ||
+          (item.kind !== 'stone' && item.kind !== 'bone' && item.kind !== 'stick' && item.kind !== 'can') ||
           this.collectedPickups.has(item.id)
         ) {
           continue;
@@ -761,6 +807,8 @@ export class GameEngine {
               audioEnabled: this.save.profile.audioEnabled,
               allowBrowserFallback: this.save.profile.browserVoiceFallback,
             });
+          } else if (item.kind === 'can') {
+            this.bannerCustomText = 'Você pegou uma LA-TA! Toque no chão para jogar!';
           } else {
             this.bannerCustomText = 'Você pegou uma PE-DRA! Toque no chão para jogar!';
             voicePlayer.playClip('phase01_pickup_stone', {
@@ -789,7 +837,7 @@ export class GameEngine {
           this.bannerWordKey = kind === 'bone' ? 'osso' : 'graveto';
           this.bannerCustomText = 'TOC! Corra em SI-LÊN-CIO enquanto o cão vai buscar!';
           this.spawnSoundWave(hitX, hitZ, 18.5, '#fbbf24', 'treat', 'TOC!');
-        } else {
+        } else if (!this.phaseActions.stoneLanded({ x: hitX, z: hitZ })) {
           let nearMetal = false;
           for (const obs of this.level.obstacles) {
             if (!obs.metalNoise) continue;
@@ -802,9 +850,9 @@ export class GameEngine {
           const label = nearMetal ? 'BLAM!' : 'TLEC!';
           soundFX.playStoneBounce();
           this.bannerWordKey = 'jogar';
-          this.bannerCustomText = nearMetal
+          this.bannerCustomText = this.level.throwLandText ?? (nearMetal
             ? 'BLAM! Bateu no metal! Os ladrões ouviram bem longe!'
-            : 'TLEC! Os ladrões estão indo investigar!';
+            : 'TLEC! Os ladrões estão indo investigar!');
           this.spawnSoundWave(hitX, hitZ, waveRadius, nearMetal ? '#fbbf24' : '#38bdf8', 'stone', label);
         }
         this.emit();
@@ -824,8 +872,14 @@ export class GameEngine {
       this.updatePrologue(dt);
     }
 
+    this.phaseActions.update(dt);
     this.updateEnemies(dt, true);
+    if (this.screen !== 'playing') return;
 
+    if (!this.exitOpen && this.level.exitClosedText && isPointInRect(this.playerPos, this.level.exitZone)) {
+      this.bannerWordKey = this.level.exitZone.labelWordKey;
+      this.bannerCustomText = this.level.exitClosedText;
+    }
     if (this.exitOpen && isPointInRect(this.playerPos, this.level.exitZone)) {
       if (this.level.id === 'prologue') {
         soundFX.playVictory();
@@ -928,10 +982,11 @@ export class GameEngine {
     this.soundWaves.push(wave);
 
     const loudEnough =
-      source === 'stone' || source === 'treat' || source === 'hazard' || maxRadius >= 5.0;
+      source === 'stone' || source === 'treat' || source === 'hazard' || (source === 'player' && maxRadius >= 5.0);
     if (!loudEnough) return;
 
     for (const e of this.enemies) {
+      if (e.def.staysOnRoute || e.state === 'flee' || e.state === 'rest') continue;
       const d = distance2D({ x: e.x, z: e.z }, { x, z });
       const hearDist = e.def.kind === 'dog' ? Math.max(e.def.hearingRadius, maxRadius) : Math.max(e.def.hearingRadius, maxRadius);
       if (d > hearDist) continue;
@@ -942,7 +997,7 @@ export class GameEngine {
         e.state = 'investigate';
         e.distractedByTreat = false;
         e.investigateTarget = safeTarget;
-        e.path = this.navGrid ? findPathAStar(this.navGrid, e, safeTarget) : [safeTarget];
+        e.path = this.pathTo(e, safeTarget);
         e.waitTimer = 0;
         e.stuckTimer = 0;
         e.alertProgress = 0.25;
@@ -956,7 +1011,7 @@ export class GameEngine {
         const safeTarget = this.navGrid ? findNearestWalkable(this.navGrid, { x, z }) : { x, z };
         e.state = 'investigate';
         e.investigateTarget = safeTarget;
-        e.path = this.navGrid ? findPathAStar(this.navGrid, e, safeTarget) : [safeTarget];
+        e.path = this.pathTo(e, safeTarget);
         e.waitTimer = 0;
         e.stuckTimer = 0;
         e.alertProgress = Math.max(e.alertProgress, 0.35);
@@ -966,9 +1021,22 @@ export class GameEngine {
 
   private updateEnemies(dt: number, detectPlayer: boolean): void {
     for (const e of this.enemies) {
+      if (this.updateSpecialState(e, dt)) {
+        if (this.screen === 'caught') return;
+        continue;
+      }
+      if (e.state !== 'patrol') {
+        e.listening = false;
+        e.listenTimer = 0;
+      }
+      if (detectPlayer && this.isTouchingPlayer(e)) {
+        this.triggerCaught();
+        return;
+      }
+
       let seesPlayer = false;
 
-      if (detectPlayer && !e.distractedByTreat) {
+      if (detectPlayer && !e.distractedByTreat && !this.hideoutId) {
         const inCone = isPointInVisionCone(
           { x: e.x, z: e.z },
           e.facingAngle,
@@ -977,7 +1045,7 @@ export class GameEngine {
           this.playerPos
         );
         if (inCone) {
-          seesPlayer = hasLineOfSight(
+          seesPlayer = e.def.flies || hasLineOfSight(
             { x: e.x, z: e.z },
             this.playerPos,
             this.level.obstacles,
@@ -1005,7 +1073,7 @@ export class GameEngine {
             : { ...this.playerPos };
           e.investigateTarget = safePlayer;
           if (Math.random() < 0.25 || e.path.length === 0) {
-            e.path = this.navGrid ? findPathAStar(this.navGrid, e, safePlayer) : [safePlayer];
+            e.path = this.pathTo(e, safePlayer);
           }
         } else if (e.state === 'chase') {
           e.loseSightTimer += dt;
@@ -1050,9 +1118,9 @@ export class GameEngine {
           continue;
         }
       } else {
-        // === LADRÕES (Fase 1) — lógica intacta já validada ===
+        // === LADRÕES (Fase 1), van, vultos e Lobo (Fases 3 e 4) ===
         if (seesPlayer) {
-          const rate = this.crouching ? 2.3 : 3.0;
+          const rate = (this.crouching ? 2.3 : 3.0) * (e.def.alertRate ?? 1);
           e.alertProgress = Math.min(1, e.alertProgress + dt * rate);
           e.facingAngle = lerpAngle(
             e.facingAngle,
@@ -1060,16 +1128,28 @@ export class GameEngine {
             dt * 8
           );
           if (e.alertProgress >= 1) {
+            if (e.def.calls) {
+              this.callForHelp(e, e.def.calls);
+              continue;
+            }
             e.state = 'chase';
+            if (e.def.chaseSeconds) {
+              e.stateTimer = e.def.chaseSeconds;
+              playPhaseSound(e.def.chaseSound ?? 'growl');
+              this.bannerWordKey = 'correr';
+              this.bannerCustomText = 'Ele te viu! COR-RA!';
+              this.emit();
+              continue;
+            }
             this.triggerCaught();
             return;
-          } else if (e.state === 'patrol') {
+          } else if (e.state === 'patrol' && !e.def.staysOnRoute) {
             const safeTarget = this.navGrid
               ? findNearestWalkable(this.navGrid, this.playerPos)
               : { ...this.playerPos };
             e.state = 'investigate';
             e.investigateTarget = safeTarget;
-            e.path = this.navGrid ? findPathAStar(this.navGrid, e, safeTarget) : [safeTarget];
+            e.path = this.pathTo(e, safeTarget);
             soundFX.playAlertQuestion();
           }
         } else {
@@ -1084,13 +1164,17 @@ export class GameEngine {
             e.waitTimer += dt;
             e.scanOffset += dt * 2.6;
             e.facingAngle += Math.sin(e.scanOffset) * dt * 1.8;
-            if (e.waitTimer >= 3.6) {
+            if (e.waitTimer >= (e.def.investigateWait ?? 3.6)) {
               this.returnToPatrol(e);
             }
           }
           continue;
         }
+        // A van freia e aponta os faróis enquanto a criança estiver na luz
+        if (e.def.staysOnRoute && seesPlayer) continue;
       }
+
+      if (detectPlayer && e.state === 'patrol' && e.def.listen && this.updateListening(e, dt, e.def.listen)) continue;
 
       // Patrulha comum via A*
       if (e.state === 'patrol' && e.def.waypoints.length > 0) {
@@ -1099,21 +1183,191 @@ export class GameEngine {
         if (distToWp < 0.65) {
           e.waitTimer += dt;
           e.scanOffset += dt * 1.8;
-          e.facingAngle += Math.sin(e.scanOffset) * dt * 0.7;
-          if (e.waitTimer >= 0.65) {
+          e.facingAngle += Math.sin(e.scanOffset) * dt * (e.def.scanAmplitude ?? 0.7);
+          if (e.waitTimer >= (e.def.waypointWait ?? 0.65)) {
             e.waitTimer = 0;
             e.waypointIndex = (e.waypointIndex + 1) % e.def.waypoints.length;
             const nextWp = e.def.waypoints[e.waypointIndex];
-            e.path = this.navGrid ? findPathAStar(this.navGrid, e, nextWp) : [nextWp];
+            e.path = this.pathTo(e, nextWp);
           }
         } else {
           if (e.path.length === 0) {
-            e.path = this.navGrid ? findPathAStar(this.navGrid, e, target) : [target];
+            e.path = this.pathTo(e, target);
           }
           this.followPath(e, e.def.patrolSpeed, dt, target);
         }
       }
     }
+  }
+
+  private isTouchingPlayer(e: EnemyRuntime): boolean {
+    return !this.hideoutId && e.def.contactRadius !== undefined && distance2D(e, this.playerPos) < e.def.contactRadius;
+  }
+
+  /** Espanta (foge até `fleeTo`) ou paralisa os inimigos alcançados por uma habilidade. */
+  private affectEnemies(mode: 'scare' | 'pause', reach: EnemyReach, from: Vec2): number {
+    let count = 0;
+    for (const e of this.enemies) {
+      if (reach.ids && !reach.ids.includes(e.def.id)) continue;
+      if (reach.radius !== undefined && distance2D(e, from) > reach.radius) continue;
+      if (mode === 'scare' && !e.def.fleeTo) continue;
+      count += 1;
+      e.state = mode === 'scare' ? 'flee' : 'rest';
+      e.stateTimer = reach.seconds;
+      e.alertProgress = 0;
+      e.investigateTarget = null;
+      e.stuckTimer = 0;
+      e.path = mode === 'scare' && e.def.fleeTo ? this.pathTo(e, e.def.fleeTo) : [];
+    }
+    return count;
+  }
+
+  private pathTo(e: EnemyRuntime, goal: Vec2): Vec2[] {
+    return this.navGrid && !e.def.flies ? findPathAStar(this.navGrid, e, goal) : [goal];
+  }
+
+  private moveObstacle(id: string, to: Rect2D): void {
+    this.level.obstacles = this.level.obstacles.map((o) =>
+      o.id === id ? { ...o, x: to.x, z: to.z, w: to.w, d: to.d } : o
+    );
+    this.navGrid = buildNavGrid(this.level.bounds, this.level.obstacles, 1.0, 0.52);
+    this.sceneManager.moveObstacle(id, to);
+    for (const e of this.enemies) e.path = [];
+  }
+
+  private openExit(): void {
+    this.exitOpen = true;
+    this.sceneManager.openExitGateVisual();
+    for (const i of this.level.interactables) if (i.kind === 'shield') this.sceneManager.activateProp(i.id, Infinity);
+    this.affectEnemies('scare', { seconds: 90 }, this.playerPos);
+    if (this.level.exitOpenText) {
+      this.bannerWordKey = 'saida';
+      this.bannerCustomText = this.level.exitOpenText;
+    }
+    this.emit();
+  }
+
+  private updateHideout(): void {
+    const spot = this.crouching
+      ? this.level.interactables.find(
+          (i) => (i.kind === 'bigBox' || i.kind === 'shelter') && distance2D(this.playerPos, i) < 1.15
+        )
+      : undefined;
+    this.hideoutId = spot?.id ?? null;
+    if (spot) this.sceneManager.activateProp(spot.id, 0.15);
+  }
+
+  private isUnderCrawlable(): boolean {
+    return this.level.obstacles.some((o) => o.crawlable && isPointInRect(this.playerPos, o));
+  }
+
+  private isOnSlime(): boolean {
+    return (this.level.hazards ?? []).some((h) => h.kind === 'slime' && distance2D(this.playerPos, h) <= h.radius);
+  }
+
+  /** Corvos e sondas não pegam a criança: avisam onde ela está e ficam um tempo sem procurar. */
+  private callForHelp(e: EnemyRuntime, helperId: string): void {
+    playPhaseSound(e.def.chaseSound ?? 'chime');
+    this.spawnSoundWave(e.x, e.z, 8, '#f87171', 'enemy', 'ALI!');
+    e.state = 'rest';
+    e.stateTimer = 4;
+    e.alertProgress = 0;
+    const helper = this.enemies.find((h) => h.def.id === helperId);
+    if (helper && helper.state !== 'flee' && helper.state !== 'rest') {
+      const goal =
+        this.navGrid && !helper.def.flies ? findNearestWalkable(this.navGrid, this.playerPos) : { ...this.playerPos };
+      helper.state = 'investigate';
+      helper.investigateTarget = goal;
+      helper.path = this.pathTo(helper, goal);
+      helper.waitTimer = 0;
+    }
+    this.bannerWordKey = 'correr';
+    this.bannerCustomText = e.def.callText ?? 'Você foi vista! Saia daí!';
+    this.emit();
+  }
+
+  /** Brincadeira de estátua: com a orelha acesa, só escapa quem fica parado. */
+  private updateListening(e: EnemyRuntime, dt: number, listen: { every: number; lasts: number; radius: number }): boolean {
+    const near = distance2D(e, this.playerPos) <= listen.radius;
+    const wasListening = e.listening;
+    e.listenTimer += dt;
+    e.listening = e.listenTimer >= listen.every && e.listenTimer < listen.every + listen.lasts;
+
+    if (e.listening && !wasListening && near) {
+      playPhaseSound('listen');
+      this.bannerWordKey = 'parar';
+      this.bannerCustomText = 'A orelha acendeu! PA-RE como uma estátua!';
+      this.emit();
+    }
+    // 0,6 s de tolerância para a criança conseguir parar
+    if (e.listening && near && this.playerMoving && e.listenTimer > listen.every + 0.6) {
+      const goal = this.navGrid ? findNearestWalkable(this.navGrid, this.playerPos) : { ...this.playerPos };
+      e.state = 'investigate';
+      e.investigateTarget = goal;
+      e.path = this.pathTo(e, goal);
+      e.waitTimer = 0;
+      e.alertProgress = Math.max(e.alertProgress, 0.35);
+      soundFX.playAlertQuestion();
+      this.bannerWordKey = 'ouvir';
+      this.bannerCustomText = 'Ele ouviu você! Saia daí ou entre numa CAI-XA!';
+      this.emit();
+      return true;
+    }
+    if (!e.listening && wasListening) {
+      e.listenTimer = 0;
+      if (near) {
+        this.bannerWordKey = 'silencio';
+        this.bannerCustomText = 'A orelha apagou! Agora ande devagar!';
+        this.emit();
+      }
+    }
+    return e.listening;
+  }
+
+  /**
+   * Fugir, perseguir por pouco tempo e descansar.
+   * Retorna true quando o inimigo já foi atualizado neste quadro.
+   */
+  private updateSpecialState(e: EnemyRuntime, dt: number): boolean {
+    if (e.state === 'flee' && e.def.fleeTo) {
+      e.stateTimer -= dt;
+      if (distance2D(e, e.def.fleeTo) > 0.8) {
+        this.followPath(e, e.def.fleeSpeed ?? e.def.chaseSpeed, dt, e.def.fleeTo);
+      }
+      if (e.stateTimer <= 0) this.returnToPatrol(e);
+      return true;
+    }
+
+    if (e.state === 'chase' && e.def.chaseSeconds) {
+      if (this.isTouchingPlayer(e)) {
+        this.triggerCaught();
+        return true;
+      }
+      // Sem enxergar a criança, perde o rastro bem mais rápido
+      const sees =
+        distance2D(e, this.playerPos) <= e.def.visionRange &&
+        hasLineOfSight(e, this.playerPos, this.level.obstacles, this.crouching);
+      e.stateTimer -= dt * (sees ? 1 : 3);
+      const goal = this.navGrid ? findNearestWalkable(this.navGrid, this.playerPos) : this.playerPos;
+      e.path = this.pathTo(e, goal);
+      this.followPath(e, e.def.chaseSpeed, dt, goal);
+      if (e.stateTimer <= 0) {
+        e.state = 'rest';
+        e.stateTimer = 3;
+        e.alertProgress = 0;
+        this.bannerWordKey = e.def.restWordKey ?? 'calma';
+        this.bannerCustomText = e.def.restText ?? 'Ufa! Ele perdeu você de vista!';
+        this.emit();
+      }
+      return true;
+    }
+
+    if (e.state === 'rest') {
+      e.stateTimer -= dt;
+      if (e.stateTimer <= 0) this.returnToPatrol(e);
+      return true;
+    }
+    return false;
   }
 
   private returnToPatrol(e: EnemyRuntime): void {
@@ -1124,7 +1378,7 @@ export class GameEngine {
     e.alertProgress = 0;
     e.distractedByTreat = false;
     const wp = e.def.waypoints[e.waypointIndex] ?? { x: e.x, z: e.z };
-    e.path = this.navGrid ? findPathAStar(this.navGrid, e, wp) : [wp];
+    e.path = this.pathTo(e, wp);
   }
 
   private followPath(e: EnemyRuntime, speed: number, dt: number, finalGoal: Vec2): void {
@@ -1166,7 +1420,7 @@ export class GameEngine {
       x: e.x + (dx / len) * speed * dt,
       z: e.z + (dz / len) * speed * dt,
     };
-    const resolved = resolveCircleRectCollisions(
+    const resolved = e.def.flies ? next : resolveCircleRectCollisions(
       next,
       0.48,
       this.level.obstacles,
@@ -1184,8 +1438,7 @@ export class GameEngine {
     this.caughtCount += 1;
     this.sceneManager.triggerShake(0.45);
     soundFX.playCaughtSpook();
-    const clipId = this.level.id === 'phase02' ? 'phase02_caught' : 'phase01_caught';
-    voicePlayer.playClip(clipId, {
+    voicePlayer.playClip(`${this.level.id}_caught`, {
       audioEnabled: this.save.profile.audioEnabled,
       allowBrowserFallback: this.save.profile.browserVoiceFallback,
     });
@@ -1205,8 +1458,7 @@ export class GameEngine {
       }
       this.persistSave();
     }
-    const clipId = this.level.id === 'phase02' ? 'phase02_victory' : 'phase01_victory';
-    voicePlayer.playClip(clipId, {
+    voicePlayer.playClip(`${this.level.id}_victory`, {
       audioEnabled: this.save.profile.audioEnabled,
       allowBrowserFallback: this.save.profile.browserVoiceFallback,
     });

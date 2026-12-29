@@ -8,6 +8,8 @@ import type {
   ThrowableKind,
 } from '../core/types';
 import { BACKPACK_HEX } from '../core/types';
+import { createLateHazard, createLateObstacle } from './phase05_11_models';
+import { createPhaseObstacle } from './phase03_04_models';
 
 /**
  * Fábrica Modular de Modelos 3D (Greyboxing Estilizado — Rua, Praça e Terreno do Cão).
@@ -44,6 +46,12 @@ export interface EnemyRig {
   root: THREE.Group;
   coneMesh: THREE.Mesh;
   alertSprite: THREE.Sprite;
+  /** Apaga a luz e o cone quando o inimigo não está procurando (fugindo ou descansando). */
+  setSearching?: (searching: boolean) => void;
+  /** Mostra a orelha acesa (Monstro do Saco). */
+  setListening?: (listening: boolean) => void;
+  /** Parado sem procurar: corvo distraído, Bolha congelada. */
+  setResting?: (resting: boolean) => void;
   setWalkCycle: (phase: number, alertState: EnemyAlertVisual) => void;
 }
 
@@ -83,7 +91,7 @@ function makeTextTexture(
   return tex;
 }
 
-function makeBadgeSpriteTexture(symbol: string, bg: string, fg: string): THREE.CanvasTexture {
+export function makeBadgeSpriteTexture(symbol: string, bg: string, fg: string): THREE.CanvasTexture {
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -329,7 +337,7 @@ export function createChildRig(
       bodyPivot.position.y = pose.jumpY + bob;
       bodyPivot.rotation.x = pose.running ? 0.18 : pose.crouching ? 0.22 : 0;
 
-      heldStone.visible = pose.heldItem === 'stone';
+      heldStone.visible = pose.heldItem === 'stone' || pose.heldItem === 'can';
       heldBone.visible = pose.heldItem === 'bone';
       heldStick.visible = pose.heldItem === 'stick';
       (ring.material as THREE.MeshBasicMaterial).color.set(
@@ -1228,6 +1236,9 @@ export function createObstacleMesh(obs: ObstacleDef): THREE.Object3D {
       group.add(g);
       break;
     }
+
+    default:
+      group.add(createLateObstacle(obs) ?? createPhaseObstacle(obs));
   }
 
   return group;
@@ -1262,6 +1273,8 @@ export function createHazardMesh(hazard: GroundHazardDef): THREE.Group {
       leaf.position.set(Math.cos(ang) * dist, 0.02 + (i % 4) * 0.01, Math.sin(ang) * dist);
       group.add(leaf);
     }
+  } else if (hazard.kind !== 'puddle') {
+    group.add(createLateHazard(hazard));
   } else {
     const puddle = new THREE.Mesh(
       new THREE.CircleGeometry(hazard.radius, 20),
@@ -1340,7 +1353,14 @@ export function createThrowablePickupMesh(kind: ThrowableKind): {
   let item: THREE.Object3D;
   let ringColor = '#38bdf8';
 
-  if (kind === 'bone') {
+  if (kind === 'can') {
+    item = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.2, 0.2, 0.5, 14),
+      new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#7f1d1d', emissiveIntensity: 0.5, metalness: 0.5, roughness: 0.35 })
+    );
+    item.position.y = 0.34;
+    ringColor = '#fbbf24';
+  } else if (kind === 'bone') {
     item = buildBoneMesh(1.3);
     item.position.y = 0.28;
     ringColor = '#fbbf24';

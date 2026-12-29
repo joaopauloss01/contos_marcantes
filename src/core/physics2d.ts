@@ -38,13 +38,15 @@ export function resolveCircleRectCollisions(
   radius: number,
   obstacles: ObstacleDef[],
   bounds: LevelBounds,
-  isJumping: boolean
+  isJumping: boolean,
+  isCrawling = false
 ): Vec2 {
   let x = pos.x;
   let z = pos.z;
 
   for (const obs of obstacles) {
     if (isJumping && obs.jumpable) continue;
+    if (isCrawling && obs.crawlable) continue;
     const hw = obs.w * 0.5;
     const hd = obs.d * 0.5;
     const closestX = Math.max(obs.x - hw, Math.min(x, obs.x + hw));
