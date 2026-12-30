@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { EnemyDef, InteractableDef, ObstacleDef, SoundWave } from '../core/types';
-import { createDogRig, createThiefRig, makeBadgeSpriteTexture, type EnemyAlertVisual, type EnemyRig } from './modelFactory';
+import { createDogRig, createThiefRig, getSharedAlertTextures, type EnemyAlertVisual, type EnemyRig } from './modelFactory';
 import { isLiteMode } from './graphicsConfig';
 
 /** Modelos das Fases 3 e 4: van, vultos, Lobo, riacho, ponte, bicicleta e muro com eco. */
@@ -69,8 +69,7 @@ export function createSenses(
   const coneMesh = new THREE.Mesh(coneGeo, coneMat);
   coneMesh.position.y = 0.16;
 
-  const qTex = makeBadgeSpriteTexture('?', '#f59e0b', '#0f172a');
-  const eTex = makeBadgeSpriteTexture('!', '#ef4444', '#ffffff');
+  const { question: qTex, exclaim: eTex } = getSharedAlertTextures();
   const alertMat = new THREE.SpriteMaterial({ map: qTex, transparent: true, depthTest: false });
   const alertSprite = new THREE.Sprite(alertMat);
   alertSprite.position.set(0, opts.alertY, 0);

@@ -50,23 +50,31 @@ export class HudController {
   private browserVoiceChk = document.getElementById('chk-browser-voice') as HTMLInputElement;
   private difficultyHint = document.getElementById('difficulty-hint') as HTMLElement | null;
   private hudDiffBadge = document.getElementById('hud-diff-badge') as HTMLElement | null;
+  private titleSaveWarning = document.getElementById('title-save-warning') as HTMLElement | null;
+  private hudSaveWarning = document.getElementById('hud-save-warning') as HTMLElement | null;
+  private diarySaveWarning = document.getElementById('diary-save-warning') as HTMLElement | null;
 
   private diaryStamp = document.getElementById('diary-stamp') as HTMLElement;
   private diaryContent = document.getElementById('diary-content') as HTMLElement;
   private diaryVictoryActions = document.getElementById('diary-victory-actions') as HTMLElement;
   private diaryNextBtn = document.getElementById('btn-diary-next') as HTMLButtonElement;
+  private diaryReplayBtn = document.getElementById('btn-diary-replay') as HTMLButtonElement;
+  private diaryMenuBtn = document.getElementById('btn-diary-menu') as HTMLButtonElement;
   private diaryTeaser = document.getElementById('diary-next-teaser') as HTMLElement;
 
   private joystickEl = document.getElementById('virtual-joystick') as HTMLElement;
   private joystickKnob = document.getElementById('joystick-knob') as HTMLElement;
   private activeJoyPointerId: number | null = null;
+  private resetJoystickFn: (() => void) | null = null;
 
   private lastSnapshot: GameSnapshot | null = null;
   private lastSave: SaveState | null = null;
   private diaryOpenManual = false;
+  private diaryOpener: HTMLElement | null = null;
   private activeDiaryPage = 1;
   private lastRenderedBannerKey = '';
   private lastReadingLevel: ReadingLevel = 'syllables';
+  private lastStorageWarning: boolean | null = null;
 
   private readonly epilogue: Epilogue;
   private epilogueBtn: HTMLButtonElement | null = null;
@@ -121,6 +129,8 @@ export class HudController {
     if (!this.lastSave) return;
     this.diaryOpenManual = false;
     this.modalDiary.classList.add('hidden');
+    this.engine.setPaused(false);
+    this.syncModalAccessibility();
     this.epilogue.open(this.lastSave);
   }
 
@@ -131,11 +141,93 @@ export class HudController {
   private playPhase(level: LevelDef): void {
     this.diaryOpenManual = false;
     this.modalDiary.classList.add('hidden');
+    this.engine.setPaused(false);
+    this.syncModalAccessibility();
     this.engine.startLevel(level.id);
   }
 
+  private openDiaryManual(opener: HTMLElement | null): void {
+    this.diaryOpener = opener;
+    this.diaryOpenManual = true;
+    this.resetJoystickFn?.();
+    if (this.lastSnapshot?.screen === 'playing') {
+      this.engine.setPaused(true);
+    }
+    this.renderDiary();
+    this.modalDiary.classList.remove('hidden');
+    this.syncModalAccessibility();
+    document.getElementById('btn-close-diary')?.focus();
+  }
+
+  private closeDiary(): void {
+    this.diaryOpenManual = false;
+    this.modalDiary.classList.add('hidden');
+    if (this.lastSnapshot?.screen === 'victory') {
+      this.engine.goToTitle();
+      this.syncModalAccessibility();
+      const target =
+        document.getElementById('btn-start-prologue') ??
+        document.getElementById('btn-open-diary-title');
+      target?.focus();
+      return;
+    }
+    this.engine.setPaused(false);
+    this.syncModalAccessibility();
+    if (this.diaryOpener && this.diaryOpener.isConnected && this.diaryOpener.offsetParent !== null) {
+      this.diaryOpener.focus();
+    } else if (this.lastSnapshot?.screen === 'playing') {
+      document.getElementById('btn-open-diary-hud')?.focus();
+    } else {
+      document.getElementById('btn-open-diary-title')?.focus();
+    }
+    this.diaryOpener = null;
+  }
+
+  private syncModalAccessibility(): void {
+    const diaryOpen = !this.modalDiary.classList.contains('hidden');
+    const caughtOpen = !this.modalCaught.classList.contains('hidden');
+    const modalOpen = diaryOpen || caughtOpen;
+    for (const bg of [this.titleScreen, this.hud]) {
+      (bg as HTMLElement & { inert: boolean }).inert = modalOpen;
+      if (modalOpen) bg.setAttribute('inert', '');
+      else bg.removeAttribute('inert');
+    }
+  }
+
+  private onGlobalKeyDown = (ev: KeyboardEvent): void => {
+    const diaryOpen = !this.modalDiary.classList.contains('hidden');
+    const caughtOpen = !this.modalCaught.classList.contains('hidden');
+    if (!diaryOpen && !caughtOpen) return;
+
+    if (ev.key === 'Escape' && diaryOpen) {
+      ev.preventDefault();
+      this.closeDiary();
+      return;
+    }
+
+    if (ev.key !== 'Tab') return;
+    const modal = diaryOpen ? this.modalDiary : this.modalCaught;
+    const focusables = Array.from(
+      modal.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((el) => el.offsetParent !== null);
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (ev.shiftKey && (active === first || !modal.contains(active))) {
+      ev.preventDefault();
+      last.focus();
+    } else if (!ev.shiftKey && (active === last || !modal.contains(active))) {
+      ev.preventDefault();
+      first.focus();
+    }
+  };
+
   private bindEvents(): void {
     this.buildPhaseButtons();
+    document.addEventListener('keydown', this.onGlobalKeyDown);
 
     document.querySelectorAll<HTMLButtonElement>('[data-protagonist]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -169,6 +261,12 @@ export class HudController {
       });
     });
 
+    document.querySelectorAll<HTMLButtonElement>('[data-retry-save]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.engine.retrySave();
+      });
+    });
+
     this.browserVoiceChk.addEventListener('change', () => {
       this.engine.updateProfile({ browserVoiceFallback: this.browserVoiceChk.checked });
     });
@@ -186,15 +284,17 @@ export class HudController {
       this.diaryOpenManual = false;
       this.engine.startLevel('phase02');
     });
-    document.getElementById('btn-open-diary-title')?.addEventListener('click', () => {
-      this.diaryOpenManual = true;
-      this.renderDiary();
-      this.modalDiary.classList.remove('hidden');
+    document.getElementById('btn-open-diary-title')?.addEventListener('click', (ev) => {
+      this.openDiaryManual(ev.currentTarget as HTMLElement);
     });
 
     // Evita que toques no HUD disparem arremesso acidental no canvas 3D
     this.hud.addEventListener('pointerdown', (ev) => {
-      if ((ev.target as HTMLElement).closest('button, #virtual-joystick, .hud-cluster, .skill-bar, .hand-slot')) {
+      if (
+        (ev.target as HTMLElement).closest(
+          'button, #virtual-joystick, .hud-cluster, .skill-bar, .hand-slot, .save-warning'
+        )
+      ) {
         ev.stopPropagation();
       }
     });
@@ -206,13 +306,11 @@ export class HudController {
       this.diaryOpenManual = false;
       this.engine.goToTitle();
     });
-    document.getElementById('btn-open-diary-hud')?.addEventListener('click', () => {
-      this.diaryOpenManual = true;
+    document.getElementById('btn-open-diary-hud')?.addEventListener('click', (ev) => {
       if (this.lastSnapshot && this.lastSnapshot.level.number > 0) {
         this.activeDiaryPage = this.lastSnapshot.level.number;
       }
-      this.renderDiary();
-      this.modalDiary.classList.remove('hidden');
+      this.openDiaryManual(ev.currentTarget as HTMLElement);
     });
     document.getElementById('hud-literacy-banner')?.addEventListener('click', () => {
       if (this.lastSnapshot) {
@@ -246,19 +344,21 @@ export class HudController {
 
     // Ações do Diário
     document.getElementById('btn-close-diary')?.addEventListener('click', () => {
-      this.diaryOpenManual = false;
-      this.modalDiary.classList.add('hidden');
+      this.closeDiary();
     });
     this.diaryNextBtn.addEventListener('click', () => {
       const next = getNextPhase(this.diaryLevel());
       if (next) this.playPhase(next);
       else this.openEpilogue();
     });
-    document.getElementById('btn-diary-replay')?.addEventListener('click', () => this.playPhase(this.diaryLevel()));
-    document.getElementById('btn-diary-menu')?.addEventListener('click', () => {
+    this.diaryReplayBtn.addEventListener('click', () => this.playPhase(this.diaryLevel()));
+    this.diaryMenuBtn.addEventListener('click', () => {
       this.diaryOpenManual = false;
       this.modalDiary.classList.add('hidden');
+      this.engine.setPaused(false);
       this.engine.goToTitle();
+      this.syncModalAccessibility();
+      document.getElementById('btn-start-prologue')?.focus();
     });
   }
 
@@ -291,6 +391,7 @@ export class HudController {
       this.joystickKnob.style.transform = 'translate(0px, 0px)';
       this.engine.setVirtualMove(0, 0);
     };
+    this.resetJoystickFn = reset;
 
     this.joystickEl.addEventListener('pointerdown', (ev) => {
       ev.preventDefault();
@@ -342,7 +443,9 @@ export class HudController {
     });
     const diffCfg = getDifficulty(profile.difficulty);
     document.querySelectorAll<HTMLButtonElement>('[data-difficulty]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.difficulty === diffCfg.id);
+      const active = btn.dataset.difficulty === diffCfg.id;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
     });
     if (this.difficultyHint) {
       this.difficultyHint.textContent = diffCfg.subtitle;
@@ -351,6 +454,12 @@ export class HudController {
       this.hudDiffBadge.textContent = `${diffCfg.emoji} ${diffCfg.shortLabel}`;
       this.hudDiffBadge.dataset.diff = diffCfg.id;
       this.hudDiffBadge.title = `Dificuldade: ${diffCfg.label} — ${diffCfg.subtitle}`;
+    }
+    if (this.lastStorageWarning !== snap.storageWarning) {
+      this.lastStorageWarning = snap.storageWarning;
+      for (const el of [this.titleSaveWarning, this.hudSaveWarning, this.diarySaveWarning]) {
+        el?.classList.toggle('hidden', !snap.storageWarning);
+      }
     }
     if (document.activeElement !== this.playerNameInput && this.playerNameInput.value !== profile.playerName) {
       this.playerNameInput.value = profile.playerName;
@@ -374,8 +483,23 @@ export class HudController {
       }
       this.renderDiary();
       this.modalDiary.classList.remove('hidden');
+      this.syncModalAccessibility();
+      if (prevScreen !== 'victory') {
+        const target = !this.diaryNextBtn.classList.contains('hidden')
+          ? this.diaryNextBtn
+          : document.getElementById('btn-close-diary');
+        target?.focus();
+      }
     } else if (!this.diaryOpenManual) {
       this.modalDiary.classList.add('hidden');
+      this.syncModalAccessibility();
+    } else {
+      this.syncModalAccessibility();
+    }
+
+    if (snap.screen === 'caught' && prevScreen !== 'caught') {
+      this.resetJoystickFn?.();
+      document.getElementById('btn-retry-caught')?.focus();
     }
 
     const defaultName = profile.protagonistId === 'leo' ? 'LÉO' : 'LIA';
@@ -507,11 +631,16 @@ export class HudController {
           <p>Conclua a <strong>${page.title}</strong> para desbloquear a figurinha, as palavras aprendidas e a dica de segurança!</p>
         </div>
       `;
-      this.diaryVictoryActions.classList.toggle('hidden', true);
+      const isVictory = this.lastSnapshot?.screen === 'victory';
+      this.diaryVictoryActions.classList.toggle('hidden', !isVictory);
+      this.diaryReplayBtn.classList.toggle('hidden', isVictory);
+      this.diaryMenuBtn.classList.remove('hidden');
       return;
     }
 
     this.diaryVictoryActions.classList.remove('hidden');
+    this.diaryReplayBtn.classList.remove('hidden');
+    this.diaryMenuBtn.classList.remove('hidden');
     const wordsHtml = entry.wordKeys
       .map((wk) => {
         const w = getWord(wk);

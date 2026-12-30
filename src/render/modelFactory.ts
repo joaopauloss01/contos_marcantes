@@ -118,6 +118,30 @@ export function makeBadgeSpriteTexture(symbol: string, bg: string, fg: string): 
   return tex;
 }
 
+let sharedAlertTextures: {
+  question: THREE.CanvasTexture;
+  exclaim: THREE.CanvasTexture;
+  treat: THREE.CanvasTexture;
+} | null = null;
+
+/** Cache compartilhado para os balões ?, ! e osso (evita vazar texturas ao recriar fases). */
+export function getSharedAlertTextures(): {
+  question: THREE.CanvasTexture;
+  exclaim: THREE.CanvasTexture;
+  treat: THREE.CanvasTexture;
+} {
+  if (!sharedAlertTextures) {
+    const question = makeBadgeSpriteTexture('?', '#f59e0b', '#0f172a');
+    const exclaim = makeBadgeSpriteTexture('!', '#ef4444', '#ffffff');
+    const treat = makeBadgeSpriteTexture('🦴', '#fef3c7', '#78350f');
+    question.userData.shared = true;
+    exclaim.userData.shared = true;
+    treat.userData.shared = true;
+    sharedAlertTextures = { question, exclaim, treat };
+  }
+  return sharedAlertTextures;
+}
+
 function buildBoneMesh(scale = 1): THREE.Group {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({
@@ -485,8 +509,7 @@ export function createThiefRig(def: EnemyDef): EnemyRig {
   coneMesh.position.y = 0.045;
   root.add(coneMesh);
 
-  const qTex = makeBadgeSpriteTexture('?', '#f59e0b', '#0f172a');
-  const eTex = makeBadgeSpriteTexture('!', '#ef4444', '#ffffff');
+  const { question: qTex, exclaim: eTex } = getSharedAlertTextures();
   const alertMat = new THREE.SpriteMaterial({ map: qTex, transparent: true, depthTest: false });
   const alertSprite = new THREE.Sprite(alertMat);
   alertSprite.position.set(0, 2.55, 0);
@@ -647,9 +670,7 @@ export function createDogRig(def: EnemyDef): EnemyRig {
   root.add(hearRing);
 
   // Sprites flutuantes ?, ! e 🦴
-  const qTex = makeBadgeSpriteTexture('?', '#f59e0b', '#0f172a');
-  const eTex = makeBadgeSpriteTexture('!', '#ef4444', '#ffffff');
-  const tTex = makeBadgeSpriteTexture('🦴', '#fef3c7', '#78350f');
+  const { question: qTex, exclaim: eTex, treat: tTex } = getSharedAlertTextures();
   const alertMat = new THREE.SpriteMaterial({ map: qTex, transparent: true, depthTest: false });
   const alertSprite = new THREE.Sprite(alertMat);
   alertSprite.position.set(0, 2.25, 0);

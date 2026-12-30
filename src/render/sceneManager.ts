@@ -218,7 +218,34 @@ export class SceneManager {
   public dispose(): void {
     window.removeEventListener('resize', this.handleResize);
     this.resizeObserver.disconnect();
+    this.clearSoundWaves();
+    this.clearGroup(this.levelGroup);
+    this.clearGroup(this.fxGroup);
+    this.dirLight.shadow.map?.dispose();
+    this.dirLight.shadow.map = null;
     this.renderer.dispose();
+  }
+
+  public updateChildBackpack(color: BackpackColor): void {
+    this.childRig?.setBackpackColor(color);
+  }
+
+  public replaceChildRig(
+    protagonistId: ProtagonistId,
+    backpackColor: BackpackColor,
+    pos: Vec2,
+    facing: number
+  ): void {
+    if (this.childRig) {
+      this.levelGroup.remove(this.childRig.root);
+      this.disposeObjectTree(this.childRig.root);
+      this.childRig = null;
+    }
+    const rig = createChildRig(protagonistId, backpackColor);
+    rig.root.position.set(pos.x, 0, pos.z);
+    rig.root.rotation.y = facing;
+    this.levelGroup.add(rig.root);
+    this.childRig = rig;
   }
 
   public applyGraphicsMode(): void {
@@ -852,11 +879,75 @@ export class SceneManager {
       (mesh.material as THREE.Material).dispose();
     }
     this.soundWaveMeshes.clear();
+    this.floatingLabels.sync([]);
   }
 
   private clearGroup(group: THREE.Group): void {
     while (group.children.length > 0) {
-      group.remove(group.children[0]);
+      const child = group.children[0];
+      group.remove(child);
+      this.disposeObjectTree(child);
     }
+  }
+
+  private disposeObjectTree(root: THREE.Object3D): void {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    const textures = new Set<THREE.Texture>();
+    const texKeys = [
+      'map',
+      'alphaMap',
+      'aoMap',
+      'bumpMap',
+      'displacementMap',
+      'emissiveMap',
+      'envMap',
+      'lightMap',
+      'metalnessMap',
+      'normalMap',
+      'roughnessMap',
+    ] as const;
+
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
+        if (obj.geometry) geometries.add(obj.geometry);
+      }
+      if (
+        obj instanceof THREE.Mesh ||
+        obj instanceof THREE.Line ||
+        obj instanceof THREE.Points ||
+        obj instanceof THREE.Sprite
+      ) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m) materials.add(m);
+        }
+      }
+      if (obj instanceof THREE.Light) {
+        const lightWithShadow = obj as THREE.Light & {
+          shadow?: { map?: THREE.WebGLRenderTarget | null };
+          dispose?: () => void;
+        };
+        if (lightWithShadow.shadow?.map) {
+          lightWithShadow.shadow.map.dispose();
+          lightWithShadow.shadow.map = null;
+        }
+        lightWithShadow.dispose?.();
+      }
+    });
+
+    for (const mat of materials) {
+      const rec = mat as unknown as Record<string, unknown>;
+      for (const k of texKeys) {
+        const val = rec[k];
+        if (val instanceof THREE.Texture && !val.userData?.shared) {
+          textures.add(val);
+        }
+      }
+    }
+
+    for (const tex of textures) tex.dispose();
+    for (const mat of materials) mat.dispose();
+    for (const geo of geometries) geo.dispose();
   }
 }

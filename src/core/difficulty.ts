@@ -216,7 +216,10 @@ export function applyDifficultyToLevel(base: LevelDef, difficultyId: DifficultyI
     investigateSpeed: Number((e.investigateSpeed * cfg.speedMult).toFixed(2)),
     chaseSpeed: Number((e.chaseSpeed * cfg.speedMult).toFixed(2)),
     visionRange: Number((e.visionRange * cfg.visionRangeMult).toFixed(2)),
-    visionHalfAngleRad: Math.min(1.05, Number((e.visionHalfAngleRad * cfg.visionAngleMult).toFixed(3))),
+    visionHalfAngleRad:
+      e.visionHalfAngleRad >= Math.PI - 0.01
+        ? Math.PI
+        : Math.min(1.05, Number((e.visionHalfAngleRad * cfg.visionAngleMult).toFixed(3))),
     hearingRadius: Number((e.hearingRadius * cfg.hearingMult).toFixed(2)),
     alertRate: Number(((e.alertRate ?? 1) * cfg.alertRateMult).toFixed(2)),
     waypointWait: Number(((e.waypointWait ?? 0.65) * cfg.waypointWaitMult).toFixed(2)),
