@@ -55,5 +55,6 @@ O jogo pode ser instalado pelo navegador, sem loja, e funciona sem internet depo
 - [x] **Etapa 3 (em andamento):** **Fase 2 (O Cachorro Louco)** com armadilhas sonoras (folhas secas e poças), cercas baixas/tronco puláveis, ossos/gravetos, IA caçadora, **Diário multi-página** e **Joystick Analógico 360° multitouch para celular**.
 - [x] **Fase 3 (Os Sequestradores)** e **Fase 4 (O Lobo Mau)**, com as habilidades *Assobiar* (`V`), *Imitar* (`G`) e *Bater* (`X`).
 - [x] **Fases 5 a 11** e **Epílogo na Delegacia** (`src/ui/epilogue.ts`). O efeito de *Assobiar*, *Imitar* e *Bater* fica nos dados de cada fase (`SkillEffect` em `src/core/types.ts`).
-- [ ] **Falta:** gravar os áudios das Fases 3 a 11 e do Epílogo ([lista](docs/04_lista_audios_e_prompt_tts.md)) e testar a dificuldade com crianças.
+- [x] **109 áudios** do Prólogo, das 11 fases e do Epílogo ([lista](docs/04_lista_audios_e_prompt_tts.md)).
+- [ ] **Falta:** testar a dificuldade com crianças.
 - [ ] **Etapa 4:** Modelos 3D opcionais no Blender (`.glb`), vozes MP3 naturais e polimento visual.

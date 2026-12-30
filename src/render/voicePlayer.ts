@@ -67,19 +67,26 @@ class VoicePlayer {
 
     this.stop();
 
+    const speakFallback = (): void => {
+      if (!opts.allowBrowserFallback) return;
+      const text = opts.fallbackText ?? clip?.text;
+      if (text) speakPtBR(text, true);
+    };
+
     if (filename && this.available.has(filename)) {
       const audio = new Audio(`/audio/pt-br/${filename}`);
       this.currentAudio = audio;
-      void audio.play().catch(() => {
-        // Autoplay bloqueado ou erro transitório — ignora silenciosamente
+      void audio.play().catch((err: unknown) => {
+        // Outra fala já começou, ou o navegador bloqueou o som antes do primeiro toque
+        if (this.currentAudio !== audio) return;
+        if (err instanceof DOMException && (err.name === 'AbortError' || err.name === 'NotAllowedError')) return;
+        // O arquivo não carregou (por exemplo, sem internet)
+        speakFallback();
       });
       return;
     }
 
-    if (opts.allowBrowserFallback) {
-      const text = opts.fallbackText ?? clip?.text;
-      if (text) speakPtBR(text, true);
-    }
+    speakFallback();
   }
 
   public playWord(
