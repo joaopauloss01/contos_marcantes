@@ -210,11 +210,14 @@ export class SceneManager {
     this.fxGroup.add(this.guideArrow);
 
     window.addEventListener('resize', this.handleResize);
+    // Ao entrar em tela cheia ou girar, o Android pode avisar antes de a área ter o tamanho final
+    this.resizeObserver.observe(container);
     this.handleResize();
   }
 
   public dispose(): void {
     window.removeEventListener('resize', this.handleResize);
+    this.resizeObserver.disconnect();
     this.renderer.dispose();
   }
 
@@ -232,6 +235,8 @@ export class SceneManager {
     this.applyAtmosphere(this.atmosphereNightFactor);
     this.handleResize();
   }
+
+  private resizeObserver = new ResizeObserver(() => this.handleResize());
 
   private handleResize = (): void => {
     const w = this.container.clientWidth || window.innerWidth;
