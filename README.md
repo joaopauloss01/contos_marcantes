@@ -40,6 +40,14 @@ Publicado como **Workers Static Assets** com CI/CD automático via **Cloudflare 
 - **Deploy command:** `npx wrangler deploy`
 - A cada `git push` em `main`, a nova versão do jogo é compilada e publicada automaticamente.
 
+## Aplicativo no Celular (PWA)
+
+O jogo pode ser instalado pelo navegador, sem loja, e funciona sem internet depois da primeira abertura. O botão **Instalar no celular** da tela inicial instala ou mostra os passos para Android e iPhone.
+
+- `public/manifest.webmanifest` e `public/icons/` definem nome, ícone e tela cheia.
+- O build gera `dist/sw.js` (`scripts/pwa-plugin.mjs` + `scripts/sw-template.js`) com um hash por arquivo. Trocar um MP3 mantendo o nome já basta para o celular baixar a versão nova.
+- Uma versão nova é baixada em segundo plano e aparece na abertura seguinte do aplicativo.
+
 ## Roadmap de Desenvolvimento
 
 - [x] **Etapa 1:** Definição completa do enredo, personagens, sistema educativo, câmera e roteiro das 11 fases *(aprovada)*.

@@ -253,6 +253,14 @@ export const LITERACY_WORDS: Record<string, LiteracyWord> = {
     spoken: 'Ladrão',
     sentence: 'DES-PIS-TE O LA-DRÃO SEM BRIN-CAR DE BRU-TA.',
   },
+  alarme: {
+    key: 'alarme',
+    word: 'ALARME',
+    syllables: ['A', 'LAR', 'ME'],
+    icon: '🚨',
+    spoken: 'Alarme!',
+    sentence: 'COR-RER PER-TO DO CAR-RO DIS-PA-RA O A-LAR-ME!',
+  },
 };
 
 const SYLLABLE_COLORS = ['#fbbf24', '#38bdf8', '#fde68a', '#4ade80'];

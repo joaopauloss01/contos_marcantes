@@ -7,20 +7,22 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <title>Contos Marcantes — O Caminho de Volta</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#0c1626" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Contos Marcantes" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link
       rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1626'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%2338bdf8'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23e0f2fe'/%3E%3C/svg%3E"
+      type="image/png"
+      sizes="192x192"
+      href="/icons/icon-192.png"
     />
     <meta
       name="description"
       content="Jogo 3D de suspense lúdico e alfabetização visual para crianças em fase de leitura. Ajude Léo ou Lia a voltar para os pais seguindo a luz azul da Delegacia."
-    />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap"
-      rel="stylesheet"
     />
   </head>
   <body>
@@ -80,10 +82,52 @@
             </div>
           </div>
 
+          <div class="difficulty-group">
+            <div class="difficulty-header">
+              <span class="picker-label">Dificuldade e IA</span>
+              <span id="difficulty-hint" class="difficulty-hint">Aventureiro — equilíbrio ideal (padrão)</span>
+            </div>
+            <div class="difficulty-row" role="radiogroup" aria-label="Nível de dificuldade">
+              <button type="button" class="diff-btn" data-difficulty="easy">
+                <span class="diff-emoji" aria-hidden="true">🌱</span>
+                <span>Fácil</span>
+              </button>
+              <button type="button" class="diff-btn active" data-difficulty="normal">
+                <span class="diff-emoji" aria-hidden="true">⭐</span>
+                <span>Normal</span>
+              </button>
+              <button type="button" class="diff-btn" data-difficulty="hard">
+                <span class="diff-emoji" aria-hidden="true">🔥</span>
+                <span>Desafiador</span>
+              </button>
+              <button type="button" class="diff-btn" data-difficulty="master">
+                <span class="diff-emoji" aria-hidden="true">👑</span>
+                <span>Mestre</span>
+              </button>
+            </div>
+          </div>
+
           <label class="voice-opt-row">
             <input id="chk-browser-voice" type="checkbox" />
-            <span>Voz temporária do navegador (desligada por padrão — aguardando áudios MP3)</span>
+            <span>Voz temporária do navegador (desligada por padrão — áudios MP3 ativos)</span>
           </label>
+          <label class="voice-opt-row">
+            <input id="chk-lite-gfx" type="checkbox" />
+            <span>⚡ Modo Leve (mais rápido e fluido no celular)</span>
+          </label>
+
+          <div class="mobile-utility-row">
+            <button type="button" id="btn-install-pwa" class="btn-utility">
+              <span>📲 Instalar no celular</span>
+            </button>
+            <button type="button" id="btn-fullscreen-title" class="btn-utility">
+              <span>⛶ Tela cheia / Deitar</span>
+            </button>
+          </div>
+          <div id="pwa-install-tip" class="pwa-install-tip hidden" role="status">
+            <span id="pwa-install-tip-text"></span>
+            <button type="button" id="btn-close-pwa-tip" class="pwa-tip-close" aria-label="Fechar dica">✕</button>
+          </div>
 
           <div class="title-actions-main">
             <button type="button" id="btn-start-prologue" class="btn-primary">
@@ -130,10 +174,12 @@
           </button>
 
           <div class="hud-cluster hud-right">
+            <span class="diff-badge" id="hud-diff-badge" title="Dificuldade atual">⭐ Normal</span>
             <div class="beacon-progress" id="hud-progress">
               <span class="beacon-mini" aria-hidden="true"></span>
               <span id="hud-progress-label">Fase 1 / 11</span>
             </div>
+            <button type="button" id="btn-fullscreen" class="hud-icon-btn" title="Tela cheia / Girar">⛶</button>
             <button type="button" id="btn-restart" class="hud-icon-btn" title="Reiniciar fase (R)">↺</button>
             <button type="button" id="btn-open-diary-hud" class="hud-icon-btn" title="Abrir Diário de Coragem">📓</button>
             <button type="button" id="btn-menu" class="hud-icon-btn" title="Voltar ao menu">🏠</button>

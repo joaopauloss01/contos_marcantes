@@ -26,6 +26,7 @@ import {
 } from './modelFactory';
 import { createEnemyRig, createPhaseProp, FloatingLabels, type PhaseProp } from './phase03_04_models';
 import { createLateEnemyRig, createLateGround, createLateProp } from './phase05_11_models';
+import { isLiteMode, syncGraphicsBodyClass } from './graphicsConfig';
 
 export interface ParentAnimState {
   id: 'mom' | 'dad';
@@ -102,16 +103,19 @@ export class SceneManager {
   private readonly moonColor = new THREE.Color('#93c5fd');
 
   constructor(private readonly container: HTMLElement) {
+    const lite = isLiteMode();
+    syncGraphicsBodyClass(lite ? 'lite' : 'high');
+
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !lite,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(lite ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = lite ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.2;
+    this.renderer.toneMappingExposure = lite ? 1.28 : 1.2;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -123,13 +127,14 @@ export class SceneManager {
     this.camera = new THREE.PerspectiveCamera(46, aspect, 0.5, 160);
     this.camera.position.set(0, 12.8, 12.2);
 
-    this.hemiLight = new THREE.HemisphereLight('#93c5fd', '#1e293b', 0.85);
+    this.hemiLight = new THREE.HemisphereLight('#93c5fd', '#1e293b', lite ? 1.1 : 0.85);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight('#93c5fd', 0.9);
+    this.dirLight = new THREE.DirectionalLight('#93c5fd', lite ? 1.05 : 0.9);
     this.dirLight.position.set(-14, 24, 14);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(1024, 1024);
+    const shadowSize = lite ? 512 : 1024;
+    this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 90;
     const d = 36;
@@ -205,22 +210,45 @@ export class SceneManager {
     this.fxGroup.add(this.guideArrow);
 
     window.addEventListener('resize', this.handleResize);
+    // Ao entrar em tela cheia ou girar, o Android pode avisar antes de a área ter o tamanho final
+    this.resizeObserver.observe(container);
     this.handleResize();
   }
 
   public dispose(): void {
     window.removeEventListener('resize', this.handleResize);
+    this.resizeObserver.disconnect();
     this.renderer.dispose();
   }
+
+  public applyGraphicsMode(): void {
+    const lite = isLiteMode();
+    syncGraphicsBodyClass(lite ? 'lite' : 'high');
+    this.renderer.setPixelRatio(lite ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.type = lite ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+    const shadowSize = lite ? 512 : 1024;
+    if (this.dirLight.shadow.mapSize.x !== shadowSize) {
+      this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
+      this.dirLight.shadow.map?.dispose();
+      this.dirLight.shadow.map = null;
+    }
+    this.applyAtmosphere(this.atmosphereNightFactor);
+    this.handleResize();
+  }
+
+  private resizeObserver = new ResizeObserver(() => this.handleResize());
 
   private handleResize = (): void => {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.camera.aspect = w / h;
-    // Celular em pé: abre o ângulo para enxergar as calçadas e os inimigos dos lados.
-    const minHalfWidth = Math.tan(THREE.MathUtils.degToRad(18));
-    const fovForWidth = 2 * THREE.MathUtils.radToDeg(Math.atan(minHalfWidth / this.camera.aspect));
-    this.camera.fov = THREE.MathUtils.clamp(fovForWidth, 46, 72);
+    // Em pé no celular, mantém FOV mais fechado (máx. 54°) para que personagem e cenário fiquem bem maiores!
+    if (this.camera.aspect < 1) {
+      const portraitFov = 46 + (1 - Math.max(0.45, this.camera.aspect)) * 15;
+      this.camera.fov = THREE.MathUtils.clamp(portraitFov, 46, 54);
+    } else {
+      this.camera.fov = 46;
+    }
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
   };
@@ -426,23 +454,31 @@ export class SceneManager {
       }
     }
 
-    // Postes em L
+    // Postes em L (no modo leve, mantém todos os postes/lâmpadas visíveis, mas limita a 2 PointLights reais)
+    const lite = isLiteMode();
+    const lightStep = lite && level.streetLights.length > 2 ? Math.ceil(level.streetLights.length / 2) : 1;
+    let addedStreetLights = 0;
+
     level.streetLights.forEach((sl, idx) => {
       const armDir = sl.armDirX ?? 0;
       const bulbX = sl.x + armDir * 1.4;
-      const light = new THREE.PointLight(sl.color, sl.intensity, sl.distance, 1.28);
-      light.position.set(bulbX, sl.hasPole ? 4.6 : 2.6, sl.z);
-      this.levelGroup.add(light);
+      const createRealLight = !lite || (idx % lightStep === 0 && addedStreetLights < 2);
+      if (createRealLight) {
+        const light = new THREE.PointLight(sl.color, sl.intensity, sl.distance, 1.28);
+        light.position.set(bulbX, sl.hasPole ? 4.6 : 2.6, sl.z);
+        this.levelGroup.add(light);
+        addedStreetLights++;
 
-      if (sl.flicker) {
-        this.flickerLights.push({ light, base: sl.intensity, phase: idx * 2.1 });
+        if (sl.flicker) {
+          this.flickerLights.push({ light, base: sl.intensity, phase: idx * 2.1 });
+        }
       }
 
       if (sl.hasPole) {
         const poleMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.55, roughness: 0.45 });
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 5.0, 8), poleMat);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 5.0, lite ? 6 : 8), poleMat);
         pole.position.set(sl.x, 2.5, sl.z);
-        pole.castShadow = true;
+        pole.castShadow = !lite;
         this.levelGroup.add(pole);
 
         if (armDir !== 0) {
@@ -716,10 +752,14 @@ export class SceneManager {
       this.cameraFocus.lerp(desiredLook, Math.min(1, dt * 3.5));
       this.camera.lookAt(this.cameraFocus);
     } else {
+      const isPortrait = this.camera.aspect < 1;
+      const isShortLandscape = !isPortrait && (this.container.clientHeight || window.innerHeight) < 520;
+      const followXFactor = isPortrait ? 0.88 : 0.68;
+      const sideMargin = isPortrait ? 2.5 : 5.5;
       const desiredX = THREE.MathUtils.clamp(
-        params.playerPos.x * 0.68,
-        level.bounds.minX + 5.5,
-        level.bounds.maxX - 5.5
+        params.playerPos.x * followXFactor,
+        level.bounds.minX + sideMargin,
+        level.bounds.maxX - sideMargin
       );
       const desiredZ = params.playerPos.z;
       this.cameraTarget.x += (desiredX - this.cameraTarget.x) * Math.min(1, dt * 4.5);
@@ -734,13 +774,17 @@ export class SceneManager {
         shakeY = (Math.random() - 0.5) * mag;
       }
 
+      const camY = isPortrait ? 9.2 : isShortLandscape ? 10.4 : 12.2;
+      const camZOffset = isPortrait ? 7.9 : isShortLandscape ? 8.8 : 10.4;
+      const lookZOffset = isPortrait ? -1.4 : -2.5;
+
       const desiredPos = new THREE.Vector3(
         this.cameraTarget.x + shakeX,
-        12.4 + shakeY,
-        this.cameraTarget.z + 10.6
+        camY + shakeY,
+        this.cameraTarget.z + camZOffset
       );
       this.camera.position.lerp(desiredPos, Math.min(1, dt * 5.0));
-      const lookTarget = new THREE.Vector3(this.cameraTarget.x, 0.5, this.cameraTarget.z - 2.6);
+      const lookTarget = new THREE.Vector3(this.cameraTarget.x, 0.55, this.cameraTarget.z + lookZOffset);
       this.cameraFocus.lerp(lookTarget, Math.min(1, dt * 5.5));
       this.camera.lookAt(this.cameraFocus);
     }
@@ -749,17 +793,18 @@ export class SceneManager {
   }
 
   private applyAtmosphere(night: number): void {
+    const lite = isLiteMode();
     const bg = this.sunsetSky.clone().lerp(this.nightSky, night);
     const fogCol = this.sunsetFog.clone().lerp(this.nightFog, night);
     const dirCol = this.sunsetSun.clone().lerp(this.moonColor, night);
 
     this.scene.background = bg;
     this.fog.color.copy(fogCol);
-    this.fog.density = THREE.MathUtils.lerp(0.01, 0.0165, night);
+    this.fog.density = THREE.MathUtils.lerp(0.01, lite ? 0.0135 : 0.0165, night);
     this.dirLight.color.copy(dirCol);
-    this.dirLight.intensity = THREE.MathUtils.lerp(1.35, 0.82, night);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(1.05, 0.68, night);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.12, 1.2, night);
+    this.dirLight.intensity = THREE.MathUtils.lerp(1.35, lite ? 1.05 : 0.82, night);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(1.1, lite ? 0.98 : 0.68, night);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.14, lite ? 1.28 : 1.2, night);
   }
 
   private syncSoundWaves(waves: SoundWave[]): void {
