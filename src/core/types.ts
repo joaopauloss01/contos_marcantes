@@ -409,6 +409,7 @@ export interface GameSnapshot {
   caughtCount: number;
   muted: boolean;
   maxAlertLevel: number;
+  storageWarning: boolean;
 }
 
 export const BACKPACK_HEX: Record<BackpackColor, string> = {

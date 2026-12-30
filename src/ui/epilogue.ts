@@ -38,9 +38,11 @@ export class Epilogue {
     this.root.id = 'epilogue';
     this.root.className = 'epilogue hidden';
     this.root.setAttribute('role', 'dialog');
+    this.root.setAttribute('aria-modal', 'true');
     this.root.setAttribute('aria-label', 'Final da história: a Delegacia');
     document.getElementById('app')?.appendChild(this.root);
     this.root.addEventListener('click', (ev) => this.onClick(ev));
+    document.addEventListener('keydown', (ev) => this.onKeyDown(ev));
   }
 
   public open(save: SaveState): void {
@@ -49,6 +51,24 @@ export class Epilogue {
     this.dialed = '';
     this.root.classList.remove('hidden');
     this.show('welcome');
+  }
+
+  private onKeyDown(ev: KeyboardEvent): void {
+    if (this.root.classList.contains('hidden') || ev.key !== 'Tab') return;
+    const focusables = Array.from(
+      this.root.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])')
+    ).filter((el) => el.offsetParent !== null);
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (ev.shiftKey && (active === first || !this.root.contains(active))) {
+      ev.preventDefault();
+      last.focus();
+    } else if (!ev.shiftKey && (active === last || !this.root.contains(active))) {
+      ev.preventDefault();
+      first.focus();
+    }
   }
 
   private onClick(ev: MouseEvent): void {
@@ -125,6 +145,10 @@ export class Epilogue {
 
     this.root.innerHTML = `<div class="epi-card">${scene}${this.body(step, profile.readingLevel)}</div>`;
     this.root.scrollTop = 0;
+    requestAnimationFrame(() => {
+      const firstBtn = this.root.querySelector<HTMLButtonElement>('button:not([disabled])');
+      firstBtn?.focus();
+    });
     const clipId = { welcome: 'epilogue_welcome', cards: 'epilogue_call', dial: 'epilogue_dial', reunion: 'epilogue_reunion', ending: 'epilogue_ending' }[step];
     this.engine.playStoryClip(clipId, clipText(clipId));
   }

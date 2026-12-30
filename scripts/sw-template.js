@@ -46,9 +46,12 @@ self.addEventListener('activate', (event) => {
       for (const req of await cache.keys()) {
         if (!valid.has(req.url)) await cache.delete(req);
       }
-      // Caches da primeira versão do aplicativo (contos-marcantes-v1)
+      // Caches legados pertencentes ao próprio jogo (ex.: contos-marcantes-v1)
+      const LEGACY_CACHE_PREFIX = 'contos-marcantes-';
       for (const name of await caches.keys()) {
-        if (name !== CACHE) await caches.delete(name);
+        if (name !== CACHE && name.startsWith(LEGACY_CACHE_PREFIX)) {
+          await caches.delete(name);
+        }
       }
       await self.clients.claim();
     })()

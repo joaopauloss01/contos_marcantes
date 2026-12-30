@@ -88,19 +88,19 @@
               <span id="difficulty-hint" class="difficulty-hint">Aventureiro — equilíbrio ideal (padrão)</span>
             </div>
             <div class="difficulty-row" role="radiogroup" aria-label="Nível de dificuldade">
-              <button type="button" class="diff-btn" data-difficulty="easy">
+              <button type="button" class="diff-btn" role="radio" aria-checked="false" data-difficulty="easy">
                 <span class="diff-emoji" aria-hidden="true">🌱</span>
                 <span>Fácil</span>
               </button>
-              <button type="button" class="diff-btn active" data-difficulty="normal">
+              <button type="button" class="diff-btn active" role="radio" aria-checked="true" data-difficulty="normal">
                 <span class="diff-emoji" aria-hidden="true">⭐</span>
                 <span>Normal</span>
               </button>
-              <button type="button" class="diff-btn" data-difficulty="hard">
+              <button type="button" class="diff-btn" role="radio" aria-checked="false" data-difficulty="hard">
                 <span class="diff-emoji" aria-hidden="true">🔥</span>
                 <span>Desafiador</span>
               </button>
-              <button type="button" class="diff-btn" data-difficulty="master">
+              <button type="button" class="diff-btn" role="radio" aria-checked="false" data-difficulty="master">
                 <span class="diff-emoji" aria-hidden="true">👑</span>
                 <span>Mestre</span>
               </button>
@@ -129,6 +129,11 @@
             <button type="button" id="btn-close-pwa-tip" class="pwa-tip-close" aria-label="Fechar dica">✕</button>
           </div>
 
+          <div id="title-save-warning" class="save-warning hidden" role="status">
+            <span>⚠️ Progresso salvo só nesta sessão (pode sumir ao fechar).</span>
+            <button type="button" class="btn-retry-save" data-retry-save>Tentar salvar de novo</button>
+          </div>
+
           <div class="title-actions-main">
             <button type="button" id="btn-start-prologue" class="btn-primary">
               <span>▶ Começar História</span>
@@ -152,7 +157,7 @@
       </section>
 
       <!-- HUD durante o jogo -->
-      <div id="hud" class="hidden" aria-live="polite">
+      <div id="hud" class="hidden">
         <div class="hud-top">
           <div class="hud-cluster hud-left">
             <div class="portrait-badge" id="hud-portrait">👦</div>
@@ -168,7 +173,7 @@
             <button type="button" id="btn-toggle-audio" class="hud-icon-btn" title="Ligar/Desligar som e voz">🔊</button>
           </div>
 
-          <button type="button" id="hud-literacy-banner" class="literacy-banner" title="Clique para ouvir a palavra">
+          <button type="button" id="hud-literacy-banner" class="literacy-banner" aria-live="polite" title="Clique para ouvir a palavra">
             <span class="banner-word" id="hud-banner-word"></span>
             <span class="banner-sub" id="hud-banner-sub"></span>
           </button>
@@ -186,7 +191,12 @@
           </div>
         </div>
 
-        <div class="cover-pill hidden" id="hud-cover-pill"></div>
+        <div id="hud-save-warning" class="save-warning save-warning-hud hidden" role="status">
+          <span>⚠️ Progresso salvo só nesta sessão (pode sumir ao fechar).</span>
+          <button type="button" class="btn-retry-save" data-retry-save>Tentar salvar de novo</button>
+        </div>
+
+        <div class="cover-pill hidden" id="hud-cover-pill" aria-live="polite"></div>
 
         <div class="hud-bottom">
           <!-- Joystick Analógico Virtual 360° (funciona perfeitamente no celular e com mouse!) -->
@@ -277,6 +287,11 @@
           <div class="diary-tabs" role="tablist" aria-label="Páginas do Diário">
             <button type="button" class="diary-tab active" data-diary-page="1">1. Ladrões</button>
             <button type="button" class="diary-tab" data-diary-page="2">2. Cachorro Louco</button>
+          </div>
+
+          <div id="diary-save-warning" class="save-warning save-warning-paper hidden" role="status">
+            <span>⚠️ Progresso salvo só nesta sessão (pode sumir ao fechar).</span>
+            <button type="button" class="btn-retry-save" data-retry-save>Tentar salvar de novo</button>
           </div>
 
           <div id="diary-content"></div>
