@@ -114,7 +114,7 @@ Use o mesmo prompt da seção 1, trocando a lista por esta. A Policial Helena é
 67. phase06_victory.mp3 | Narrador | "Muito bem! Você esperou a hora certa e ganhou uma figurinha no Diário de Coragem!"
 68. phase07_intro.mp3 | Léo/Lia | "É o Chupa-Cabra da história do vovô! Dizem que ele odeia luz forte..."
 69. phase07_caught.mp3 | Narrador | "Opa! O Chupa-Cabra te achou! Faça um som longe do poste e depois acenda a luz. Vamos tentar de novo com calma!"
-70. phase07_victory.mp3 | Narrador | "Muito bem! Você acendeu a luz e ganhou uma figurinha no Diário de Coragem!"
+70. phase07_victory.mp3 | Narrador | "Muito bem! Você escapou do Chupa-Cabra e ganhou uma figurinha no Diário de Coragem!"
 71. phase08_intro.mp3 | Léo/Lia | "Um estranho está oferecendo doces. Eu digo não! Vou passar abaixado, sem tocar em nada!"
 72. phase08_caught.mp3 | Narrador | "Opa! O estranho te viu! Não toque nos doces e passe por baixo das lonas. Vamos tentar de novo com calma!"
 73. phase08_victory.mp3 | Narrador | "Muito bem! Você disse não ao estranho e ganhou uma figurinha no Diário de Coragem!"
@@ -155,3 +155,14 @@ Use o mesmo prompt da seção 1, trocando a lista por esta. A Policial Helena é
 108. word_casa.mp3 | Palavra | "Casa."
 109. word_telefone.mp3 | Palavra | "Telefone."
 ```
+
+---
+
+## 5. Gravar os Áudios que Faltam com o Gemini
+
+O jogo usa as vozes do **Gemini 3.8**: `pt-br-storyteller-9` (Narrador), `pt-br-concierge-4` (Léo/Lia), `pt-br-storyteller-6` (Pais) e `pt-br-tutor-12` (Palavra e Policial Helena).
+
+- A cota grátis é de poucas requisições por dia. Por isso, junte várias falas do mesmo personagem em uma requisição, com pausa longa entre elas, e corte nos silêncios.
+- Não use `--fallback-only`: essa opção grava com outras vozes.
+- Confira cada arquivo cortado: a fala tem de ser a da lista, inteira.
+- No fim, atualize `public/audio/pt-br/manifest.json`.

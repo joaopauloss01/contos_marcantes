@@ -57,6 +57,11 @@ const SPEAKER_PROFILES_38 = {
     baseStyle:
       'Expressive, bright, youthful Brazilian child (around 7 years old) speaking naturally in Brazilian Portuguese.',
   },
+  'Policial Helena': {
+    voice: 'pt-br-tutor-12',
+    baseStyle:
+      'Kind, reassuring Brazilian policewoman calmly welcoming a lost child in Brazilian Portuguese.',
+  },
   Narrador: {
     voice: 'pt-br-storyteller-9',
     baseStyle:
@@ -72,6 +77,7 @@ const SPEAKER_PROFILES_38 = {
 const FALLBACK_PREBUILT_VOICES = {
   Pais: 'Puck',
   'Léo/Lia': 'Leda',
+  'Policial Helena': 'Kore',
   Narrador: 'Sulafat',
   Palavra: 'Aoede',
 };
@@ -79,6 +85,7 @@ const FALLBACK_PREBUILT_VOICES = {
 const SPEAKER_ROLE_PT = {
   Pais: 'pais carinhosos e animados falando com o filho pequeno',
   'Léo/Lia': 'criança brasileira de cerca de 7 anos, expressiva e corajosa',
+  'Policial Helena': 'policial gentil e calma acolhendo uma criança que se perdeu',
   Narrador: 'narrador acolhedor de história infantil brasileira',
   Palavra: 'professora carinhosa ensinando uma criança a ler',
 };
@@ -88,14 +95,16 @@ function sleep(ms) {
 }
 
 async function loadVoiceClips() {
-  const source = fs.readFileSync(CATALOG_PATH, 'utf8');
-  const transformed = esbuild.transformSync(source, {
-    loader: 'ts',
+  // O catálogo importa as falas das fases em src/core/content, então precisa de bundle.
+  const bundled = esbuild.buildSync({
+    entryPoints: [CATALOG_PATH],
+    bundle: true,
+    write: false,
     format: 'esm',
     target: 'es2022',
   });
   const tmpModule = path.join(os.tmpdir(), `voiceCatalog_${process.pid}_${Date.now()}.mjs`);
-  fs.writeFileSync(tmpModule, transformed.code, 'utf8');
+  fs.writeFileSync(tmpModule, bundled.outputFiles[0].text, 'utf8');
   try {
     const mod = await import(`file://${tmpModule}`);
     if (!mod.VOICE_CLIPS || typeof mod.VOICE_CLIPS !== 'object') {

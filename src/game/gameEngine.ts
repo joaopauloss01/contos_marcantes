@@ -69,6 +69,8 @@ export class GameEngine {
   private readonly listeners = new Set<SnapshotListener>();
 
   private save: SaveState;
+  private storageWarning = false;
+  private paused = false;
   private screen: 'title' | 'playing' | 'caught' | 'victory' = 'title';
   private baseLevel: LevelDef = PHASE_01_THIEVES;
   private level: LevelDef = PHASE_01_THIEVES;
@@ -157,6 +159,8 @@ export class GameEngine {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onWindowBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.sceneManager.dispose();
   }
 
@@ -171,6 +175,8 @@ export class GameEngine {
   }
 
   public updateProfile(partial: Partial<PlayerProfile>): void {
+    const prevProtagonist = this.save.profile.protagonistId;
+    const prevBackpack = this.save.profile.backpackColor;
     this.save = {
       ...this.save,
       profile: { ...this.save.profile, ...partial },
@@ -178,20 +184,52 @@ export class GameEngine {
     soundFX.enabled = this.save.profile.sfxEnabled;
     this.persistSave();
     if (this.screen === 'title') {
-      this.sceneManager.loadLevel(
-        this.level,
-        this.save.profile.protagonistId,
-        this.save.profile.backpackColor
-      );
-      this.resetEntities();
+      if (this.save.profile.protagonistId !== prevProtagonist) {
+        this.sceneManager.replaceChildRig(
+          this.save.profile.protagonistId,
+          this.save.profile.backpackColor,
+          this.playerPos,
+          this.playerFacing
+        );
+      } else if (this.save.profile.backpackColor !== prevBackpack) {
+        this.sceneManager.updateChildBackpack(this.save.profile.backpackColor);
+      }
     }
     this.emit();
+  }
+
+  public retrySave(): boolean {
+    const ok = this.persistSave();
+    this.emit();
+    return ok;
+  }
+
+  public setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      this.clearLiveInputs();
+      this.aimingThrow = false;
+    }
+    this.emit();
+  }
+
+  private clearLiveInputs(): void {
+    this.keys.clear();
+    this.virtualInput = { x: 0, z: 0 };
+    this.virtualRunActive = false;
+  }
+
+  private hasSkill(skill: SkillId): boolean {
+    return this.level.activeSkills.includes(skill);
   }
 
   public startLevel(levelId: LevelId): void {
     soundFX.unlock();
     soundFX.playClick();
     voicePlayer.stop();
+    this.paused = false;
+    this.clearLiveInputs();
     this.screen = 'playing';
     this.loadLevelInternal(LEVELS[levelId], false);
     this.emit();
@@ -211,10 +249,10 @@ export class GameEngine {
   public goToTitle(): void {
     soundFX.playClick();
     voicePlayer.stop();
+    this.paused = false;
     this.screen = 'title';
     this.aimingThrow = false;
-    this.virtualRunActive = false;
-    this.virtualInput = { x: 0, z: 0 };
+    this.clearLiveInputs();
     this.loadLevelInternal(PHASE_01_THIEVES, true);
     this.emit();
   }
@@ -233,13 +271,18 @@ export class GameEngine {
   }
 
   public setDifficulty(difficulty: DifficultyId): void {
-    this.updateProfile({ difficulty });
+    if (difficulty === this.save.profile.difficulty) return;
+    this.save = {
+      ...this.save,
+      profile: { ...this.save.profile, difficulty },
+    };
+    this.persistSave();
     this.loadLevelInternal(this.baseLevel, this.screen === 'title');
     this.emit();
   }
 
   public toggleCrouch(): void {
-    if (this.screen !== 'playing') return;
+    if (this.screen !== 'playing' || this.paused || !this.hasSkill('crouch')) return;
     if (
       this.level.id === 'prologue' &&
       (this.prologueStage === 'parents_warn' ||
@@ -271,7 +314,7 @@ export class GameEngine {
   }
 
   public toggleSneak(): void {
-    if (this.screen !== 'playing') return;
+    if (this.screen !== 'playing' || this.paused || !this.hasSkill('sneak')) return;
     soundFX.unlock();
     this.sneaking = !this.sneaking;
     if (this.sneaking) this.virtualRunActive = false;
@@ -280,7 +323,7 @@ export class GameEngine {
   }
 
   public toggleVirtualRun(): void {
-    if (this.screen !== 'playing') return;
+    if (this.screen !== 'playing' || this.paused || !this.hasSkill('run')) return;
     soundFX.unlock();
     this.virtualRunActive = !this.virtualRunActive;
     if (this.virtualRunActive) {
@@ -292,11 +335,15 @@ export class GameEngine {
   }
 
   public setVirtualMove(x: number, z: number): void {
+    if (this.paused) {
+      this.virtualInput = { x: 0, z: 0 };
+      return;
+    }
     this.virtualInput = { x, z };
   }
 
   public triggerJump(): void {
-    if (this.screen !== 'playing' || this.jumpTimer > 0) return;
+    if (this.screen !== 'playing' || this.paused || this.jumpTimer > 0 || !this.hasSkill('jump')) return;
     soundFX.unlock();
     this.jumpTimer = this.jumpDuration;
     this.crouching = false;
@@ -306,13 +353,13 @@ export class GameEngine {
 
   /** ASSOBIAR, IMITAR e BATER (ver phaseActions.ts). */
   public useSkill(skill: SkillId): void {
-    if (this.screen !== 'playing') return;
+    if (this.screen !== 'playing' || this.paused || !this.hasSkill(skill)) return;
     soundFX.unlock();
     this.phaseActions.use(skill);
   }
 
   public triggerThrowButton(): void {
-    if (this.screen !== 'playing' || !this.level.activeSkills.includes('throw')) return;
+    if (this.screen !== 'playing' || this.paused || !this.hasSkill('throw')) return;
     soundFX.unlock();
     if (!this.heldItem) {
       const hasCans = this.level.interactables.some((i) => i.kind === 'can');
@@ -386,6 +433,7 @@ export class GameEngine {
       caughtCount: this.caughtCount,
       muted: !this.save.profile.audioEnabled,
       maxAlertLevel,
+      storageWarning: this.storageWarning,
     };
   }
 
@@ -408,14 +456,14 @@ export class GameEngine {
   }
 
   private resetEntities(): void {
+    this.paused = false;
+    this.clearLiveInputs();
     this.playerPos = { ...this.level.spawn };
     this.playerFacing = this.level.spawnFacing;
     this.playerWalkCycle = 0;
     this.stamina = 100;
     this.crouching = false;
     this.sneaking = false;
-    this.virtualRunActive = false;
-    this.virtualInput = { x: 0, z: 0 };
     this.jumpTimer = 0;
     this.heldItem = null;
     this.aimingThrow = false;
@@ -488,17 +536,19 @@ export class GameEngine {
   private bindInputs(): void {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onWindowBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
 
     const dom = this.sceneManager.renderer.domElement;
     dom.addEventListener('pointermove', (ev) => {
-      if (this.screen !== 'playing' || !this.heldItem) return;
+      if (this.screen !== 'playing' || this.paused || !this.heldItem) return;
       this.mouseGroundTarget = this.sceneManager.screenToGround(ev.clientX, ev.clientY);
     });
     dom.addEventListener('pointerdown', (ev) => {
-      if (this.screen !== 'playing') return;
+      if (this.screen !== 'playing' || this.paused) return;
       if (ev.target !== dom) return;
       soundFX.unlock();
-      if (this.heldItem) {
+      if (this.heldItem && this.hasSkill('throw')) {
         const hit = this.sceneManager.screenToGround(ev.clientX, ev.clientY);
         if (hit) {
           this.throwItemTo(this.clampThrowTarget(hit));
@@ -507,7 +557,24 @@ export class GameEngine {
     });
   }
 
+  private onWindowBlur = (): void => {
+    this.clearLiveInputs();
+  };
+
+  private onVisibilityChange = (): void => {
+    if (document.visibilityState === 'hidden') {
+      this.clearLiveInputs();
+    }
+  };
+
+  private isEditableTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+  }
+
   private onKeyDown = (ev: KeyboardEvent): void => {
+    if (this.screen !== 'playing' || this.paused || this.isEditableTarget(ev.target)) return;
     const code = ev.code;
     if (
       code === 'ArrowUp' ||
@@ -523,35 +590,34 @@ export class GameEngine {
     soundFX.unlock();
     this.keys.add(code);
 
-    if (this.screen === 'playing') {
-      if (code === 'KeyC' || code === 'ControlLeft' || code === 'ControlRight') {
-        this.toggleCrouch();
-      } else if (code === 'KeyQ') {
-        this.toggleSneak();
-      } else if (code === 'Space') {
-        this.triggerJump();
-      } else if (code === 'KeyE' || code === 'KeyF') {
-        if (this.heldItem) {
-          const target =
-            this.aimingThrow && this.mouseGroundTarget
-              ? this.clampThrowTarget(this.mouseGroundTarget)
-              : this.getDefaultThrowTarget();
-          this.throwItemTo(target);
-        } else {
-          this.triggerThrowButton();
-        }
-      } else if (code === 'KeyV') {
-        this.useSkill('whistle');
-      } else if (code === 'KeyG') {
-        this.useSkill('mimic');
-      } else if (code === 'KeyX') {
-        this.useSkill('hit');
-      } else if (code === 'KeyR') {
-        this.restartLevel();
-      } else if (code === 'Escape' && this.aimingThrow) {
-        this.aimingThrow = false;
-        this.emit();
+    if (code === 'KeyC' || code === 'ControlLeft' || code === 'ControlRight') {
+      this.toggleCrouch();
+    } else if (code === 'KeyQ') {
+      this.toggleSneak();
+    } else if (code === 'Space') {
+      this.triggerJump();
+    } else if (code === 'KeyE' || code === 'KeyF') {
+      if (!this.hasSkill('throw')) return;
+      if (this.heldItem) {
+        const target =
+          this.aimingThrow && this.mouseGroundTarget
+            ? this.clampThrowTarget(this.mouseGroundTarget)
+            : this.getDefaultThrowTarget();
+        this.throwItemTo(target);
+      } else {
+        this.triggerThrowButton();
       }
+    } else if (code === 'KeyV') {
+      this.useSkill('whistle');
+    } else if (code === 'KeyG') {
+      this.useSkill('mimic');
+    } else if (code === 'KeyX') {
+      this.useSkill('hit');
+    } else if (code === 'KeyR') {
+      this.restartLevel();
+    } else if (code === 'Escape' && this.aimingThrow) {
+      this.aimingThrow = false;
+      this.emit();
     }
   };
 
@@ -615,6 +681,7 @@ export class GameEngine {
   }
 
   private isRunningNow(): boolean {
+    if (!this.hasSkill('run')) return false;
     const shiftHeld =
       this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualRunActive;
     return shiftHeld && !this.crouching && !this.sneaking && this.stamina > 8;
@@ -624,11 +691,12 @@ export class GameEngine {
     this.rafId = requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
     this.lastFrameTime = now;
-    this.time += dt;
 
-    if (this.screen === 'playing') {
+    if (this.screen === 'playing' && !this.paused) {
+      this.time += dt;
       this.updatePlaying(dt);
     } else if (this.screen === 'title') {
+      this.time += dt;
       this.updateEnemies(dt, false);
     }
 
@@ -638,7 +706,7 @@ export class GameEngine {
         : 0;
 
     let aimPreview: { from: Vec2; to: Vec2 } | null = null;
-    if (this.screen === 'playing' && this.heldItem && this.aimingThrow) {
+    if (this.screen === 'playing' && !this.paused && this.heldItem && this.aimingThrow) {
       const target = this.mouseGroundTarget
         ? this.clampThrowTarget(this.mouseGroundTarget)
         : this.getDefaultThrowTarget();
@@ -683,15 +751,15 @@ export class GameEngine {
     }
 
     this.sceneManager.update({
-      dt,
+      dt: this.paused ? 0 : dt,
       time: this.time,
       screen: this.screen,
       level: this.level,
       playerPos: this.playerPos,
       playerFacing: this.playerFacing,
       playerPose: {
-        moving: this.isMovingInput(),
-        running: this.isRunningNow() && this.isMovingInput(),
+        moving: this.paused ? false : this.isMovingInput(),
+        running: this.paused ? false : this.isRunningNow() && this.isMovingInput(),
         sneaking: this.sneaking,
         crouching: this.crouching,
         jumpY,
@@ -708,7 +776,7 @@ export class GameEngine {
     });
 
     this.hudThrottle += dt;
-    if (this.screen === 'playing' && this.hudThrottle >= 0.1) {
+    if (this.screen === 'playing' && !this.paused && this.hudThrottle >= 0.1) {
       this.hudThrottle = 0;
       this.emit();
     }
@@ -1783,11 +1851,14 @@ export class GameEngine {
     }
   }
 
-  private persistSave(): void {
+  private persistSave(): boolean {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.save));
+      this.storageWarning = false;
+      return true;
     } catch {
-      // ignorar
+      this.storageWarning = true;
+      return false;
     }
   }
 }

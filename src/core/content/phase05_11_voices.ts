@@ -22,7 +22,7 @@ const CLIPS: VoiceClip[] = [
   clip('phase06_victory', 'Narrador', VICTORY_TONE, 'Muito bem! Você esperou a hora certa e ganhou uma figurinha no Diário de Coragem!'),
   clip('phase07_intro', 'Léo/Lia', CHILD_TONE, 'É o Chupa-Cabra da história do vovô! Dizem que ele odeia luz forte...'),
   clip('phase07_caught', 'Narrador', CAUGHT_TONE, 'Opa! O Chupa-Cabra te achou! Faça um som longe do poste e depois acenda a luz. Vamos tentar de novo com calma!'),
-  clip('phase07_victory', 'Narrador', VICTORY_TONE, 'Muito bem! Você acendeu a luz e ganhou uma figurinha no Diário de Coragem!'),
+  clip('phase07_victory', 'Narrador', VICTORY_TONE, 'Muito bem! Você escapou do Chupa-Cabra e ganhou uma figurinha no Diário de Coragem!'),
   clip('phase08_intro', 'Léo/Lia', CHILD_TONE, 'Um estranho está oferecendo doces. Eu digo não! Vou passar abaixado, sem tocar em nada!'),
   clip('phase08_caught', 'Narrador', CAUGHT_TONE, 'Opa! O estranho te viu! Não toque nos doces e passe por baixo das lonas. Vamos tentar de novo com calma!'),
   clip('phase08_victory', 'Narrador', VICTORY_TONE, 'Muito bem! Você disse não ao estranho e ganhou uma figurinha no Diário de Coragem!'),
