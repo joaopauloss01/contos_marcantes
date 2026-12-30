@@ -19,19 +19,26 @@ export const VOICE_CLIPS: Record<string, VoiceClip> = {
   ...PHASE_03_04_VOICES,
   ...PHASE_05_11_VOICES,
   // === PRÓLOGO ===
-  prologue_intro: {
-    id: 'prologue_intro',
-    filename: 'prologue_intro.mp3',
+  prologue_stay_close: {
+    id: 'prologue_stay_close',
+    filename: 'prologue_stay_close.mp3',
     speaker: 'Pais',
-    tone: 'Carinhoso, alegre e animado, fim de tarde em família.',
-    text: 'Vamos brincar de esconde-esconde! Dê a volta e entre atrás dos arbustos!',
+    tone: 'Carinhoso, firme e acolhedor, fim de tarde em família na praça.',
+    text: 'Fique sempre bem pertinho da gente, tá? Nada de se esconder nem se afastar aqui na praça!',
   },
-  prologue_hide: {
-    id: 'prologue_hide',
-    filename: 'prologue_hide.mp3',
+  prologue_warn: {
+    id: 'prologue_warn',
+    filename: 'prologue_warn.mp3',
+    speaker: 'Pais',
+    tone: 'Repreensão carinhosa de pai e mãe preocupados, sem gritar com agressividade.',
+    text: 'Ei! Eu falei nada de esconde-esconde! Venha logo e fique bem atrás de mim!',
+  },
+  prologue_lost: {
+    id: 'prologue_lost',
+    filename: 'prologue_lost.mp3',
     speaker: 'Léo/Lia',
-    tone: 'Sussurro curioso que muda para surpresa e leve medinho.',
-    text: 'Achou!... Ué? Mamãe? Papai? Cadê todo mundo? Já ficou de noite!',
+    tone: 'Risadinha baixinha que vira surpresa, arrependimento e medinho.',
+    text: 'Hihi, não me acharam... Ué? Mamãe? Papai? Eles foram embora! Eu não devia ter desobedecido... já ficou de noite!',
   },
   prologue_beacon: {
     id: 'prologue_beacon',

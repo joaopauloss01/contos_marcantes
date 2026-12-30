@@ -25,9 +25,9 @@ Antes de começar a aventura, o jogador escolhe quem quer ser:
 - **Léo** (garoto) ou **Lia** (garota), podendo personalizar o nome exibido e a cor da mochila escolar (vermelha, amarela, azul ou verde). Os dois têm exatamente as mesmas habilidades e o mesmo papel na história.
 
 ### O Incidente Incitante (Prólogo)
-No fim de uma tarde alaranjada, Léo ou Lia passeia com o pai e a mãe por uma praça movimentada. Em uma brincadeira carinhosa de **esconde-esconde**, a criança decide achar "o melhor esconderijo do mundo" — corre entre árvores, bancos e barracas da feira, indo um pouco longe demais.
+No fim de uma tarde alaranjada, Léo ou Lia passeia com o pai e a mãe por uma praça movimentada. Logo no início, os pais avisam com carinho e firmeza: *"Fique sempre bem pertinho da gente, tá? Nada de se esconder nem se afastar aqui na praça!"*.
 
-Quando finalmente conta em silêncio e sai dizendo *"Achou!"*, o cenário mudou: já escureceu, as barracas fecharam, a rua está silenciosa e o portão por onde vieram foi trancado. A criança fica sozinha e com medo.
+Mas a criança desobedece: primeiro se esconde atrás do arbusto da direita; os pais percebem, vão até lá e repreendem com carinho (*"NÃO! Nada de esconde-esconde! Venha logo e fique atrás de mim!"*). Quando os pais retomam o passeio acreditando que ela está vindo logo atrás, a criança desobedece uma segunda vez e se esconde bem fundo atrás dos arbustos e da mureta de tijolo à esquerda. Os pais param, olham para trás chamando (*"CADÊ?"*), não a enxergam e acabam saindo pelo portão sul à sua procura. Já é noite quando a criança percebe que ficou sozinha e se arrepende de ter desobedecido.
 
 ### A Motivação e o Farol Visual
 Respirando fundo, o protagonista lembra de um ensinamento importante dos pais:

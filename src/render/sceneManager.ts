@@ -70,7 +70,7 @@ export class SceneManager {
   private lastTime = 0;
   private floatingLabels: FloatingLabels;
   private pickupVisuals = new Map<string, PickupVisual>();
-  private hideSpotRing: THREE.Mesh | null = null;
+  private hideSpotRings = new Map<string, THREE.Mesh>();
   private exitGateMesh: THREE.Mesh | null = null;
   private exitGlowLight: THREE.PointLight | null = null;
   private exitSirenGroup: THREE.Group | null = null;
@@ -294,7 +294,7 @@ export class SceneManager {
     this.obstacleMeshes.clear();
     this.movingObstacles.clear();
     this.flickerLights = [];
-    this.hideSpotRing = null;
+    this.hideSpotRings.clear();
     this.exitGateMesh = null;
     this.exitGlowLight = null;
     this.exitSirenGroup = null;
@@ -470,7 +470,8 @@ export class SceneManager {
         ring.rotation.x = -Math.PI * 0.5;
         ring.position.set(item.x, 0.045, item.z);
         this.levelGroup.add(ring);
-        this.hideSpotRing = ring;
+        this.hideSpotRings.set(item.id, ring);
+        ring.visible = this.hideSpotRings.size === 1;
       } else {
         const prop = createLateProp(item, level) ?? createPhaseProp(item);
         if (prop) {
@@ -551,6 +552,12 @@ export class SceneManager {
     this.targetNightFactor = isNight ? 1 : 0;
   }
 
+  public setActiveHideSpot(activeId: string | null): void {
+    this.hideSpotRings.forEach((ring, id) => {
+      ring.visible = activeId !== null && id === activeId;
+    });
+  }
+
   public openExitGateVisual(): void {
     if (this.exitGateMesh) {
       (this.exitGateMesh.material as THREE.MeshBasicMaterial).opacity = 0.46;
@@ -564,9 +571,7 @@ export class SceneManager {
     if (this.beaconGroup) {
       this.beaconGroup.visible = true;
     }
-    if (this.hideSpotRing) {
-      this.hideSpotRing.visible = false;
-    }
+    this.setActiveHideSpot(null);
   }
 
   public triggerShake(duration = 0.35): void {
@@ -659,10 +664,12 @@ export class SceneManager {
       pv.ring.scale.set(s, s, 1);
       pv.item.rotation.y = time * 1.5 + offset;
     });
-    if (this.hideSpotRing && this.hideSpotRing.visible) {
-      const s = 1 + Math.sin(time * 3.8) * 0.12;
-      this.hideSpotRing.scale.set(s, s, 1);
-    }
+    this.hideSpotRings.forEach((ring) => {
+      if (ring.visible) {
+        const s = 1 + Math.sin(time * 3.8) * 0.12;
+        ring.scale.set(s, s, 1);
+      }
+    });
 
     if (this.childRig) {
       this.childRig.root.position.set(params.playerPos.x, 0, params.playerPos.z);
