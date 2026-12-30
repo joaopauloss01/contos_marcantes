@@ -387,7 +387,13 @@ export interface SaveState {
   bestDifficultyByPhase?: Record<number, DifficultyId>;
 }
 
-export type PrologueStage = 'find_bush' | 'parents_leaving' | 'beacon_pan' | 'go_exit';
+export type PrologueStage =
+  | 'first_hide'
+  | 'parents_warn'
+  | 'second_hide'
+  | 'parents_leaving'
+  | 'beacon_pan'
+  | 'go_exit';
 
 export interface GameSnapshot {
   screen: 'title' | 'playing' | 'caught' | 'victory';

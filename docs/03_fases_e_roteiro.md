@@ -32,11 +32,16 @@ flowchart LR
 
 ---
 
-## 2. Prólogo — A Praça do Esconde-Esconde *(Tutorial)*
+## 2. Prólogo — O Passeio na Praça *(Tutorial)*
 
-- **Cenário:** Praça ensolarada de fim de tarde com árvores, bancos, barraquinhas de feira e coreto.
-- **Narrativa:** O jogador escolhe **Léo** ou **Lia** e a cor da mochila. O pai e a mãe brincam de esconde-esconde: *"Conta até dez e vem procurar a gente!"*. Depois é a vez da criança se esconder. Ela caminha até atrás de uma árvore longe demais e aperta o botão de se esconder. A tela escurece suavemente com folhas caindo e o som do vento: quando a criança sai do esconderijo dizendo *"Achou!"*, já é noite, as luzes das barracas se apagaram e o portão da volta está trancado.
-- **Ensinamento:** Uma lembrança iluminada mostra a voz dos pais: *"Se um dia se perder, procure a luz azul giratória da Delegacia!"*. No alto da tela, a luz azul pisca longe.
+- **Cenário:** Praça ensolarada de fim de tarde com árvores, bancos, barraquinhas de feira, mureta de tijolo e arbustos.
+- **Narrativa:** O jogador escolhe **Léo** ou **Lia** e a cor da mochila. Os pais pedem para a criança ficar sempre bem perto: *"Fique sempre bem pertinho da gente, tá? Nada de se esconder nem se afastar aqui na praça!"*.
+  1. **1ª desobediência:** a criança caminha até o arbusto da direita (`hide-bush-1`) e aperta **ABAIXAR (`C`)**.
+  2. **Repreensão carinhosa:** os pais veem, caminham até lá e avisam (*"Ei! Eu falei nada de esconde-esconde! Venha logo e fique bem atrás de mim!"*), emitindo a onda visual **`NÃO!`**.
+  3. **2ª desobediência:** os pais retomam o caminho à frente achando que a criança está atrás, mas ela desobedece de novo e se esconde bem fundo atrás dos arbustos e da mureta de tijolo à esquerda (`hide-bush-2`).
+  4. **Pais vão embora:** eles param, olham para trás chamando **`CADÊ?`**, não a enxergam no esconderijo fundo e saem pelo portão sul à sua procura enquanto anoitece.
+  5. **Arrependimento e farol:** percebendo que ficou sozinha (*"Eles foram embora! Eu não devia ter desobedecido..."*), a criança vê a luz azul giratória da Delegacia ao longe e segue até a saída.
+- **Ensinamento:** Além de ensinar a seguir a luz azul giratória da Delegacia se um dia se perder, o prólogo reforça por que devemos obedecer e ficar perto dos pais em locais públicos.
 - **Habilidades ensinadas:** Caminhar, **Se Abaixar / Esconder** (`A-BAI-XAR`) e seguir a direção da luz.
 - **Palavras de alfabetização:** `PAI`, `MÃE`, `A-QUI`, `ME-DO`.
 

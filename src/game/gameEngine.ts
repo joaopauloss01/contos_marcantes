@@ -104,8 +104,10 @@ export class GameEngine {
   private thrown: ThrownObject | null = null;
   private lastTreatLandPos: Vec2 | null = null;
 
-  private prologueStage: PrologueStage = 'find_bush';
+  private prologueStage: PrologueStage = 'first_hide';
   private prologueTimer = 0;
+  private prologueWarnWaveSent = false;
+  private prologueSearchWaveSent = false;
   private exitOpen = true;
 
   private bannerWordKey = 'pare';
@@ -194,7 +196,8 @@ export class GameEngine {
     this.loadLevelInternal(LEVELS[levelId], false);
     this.emit();
     if (this.level.enemies.some((e) => e.kind === 'wolf')) phaseSounds.playHowl();
-    voicePlayer.playClip(`${levelId}_intro`, {
+    const introClipId = levelId === 'prologue' ? 'prologue_stay_close' : `${levelId}_intro`;
+    voicePlayer.playClip(introClipId, {
       audioEnabled: this.save.profile.audioEnabled,
       allowBrowserFallback: this.save.profile.browserVoiceFallback,
       fallbackText: this.level.introSpeech,
@@ -237,15 +240,28 @@ export class GameEngine {
 
   public toggleCrouch(): void {
     if (this.screen !== 'playing') return;
+    if (
+      this.level.id === 'prologue' &&
+      (this.prologueStage === 'parents_warn' ||
+        this.prologueStage === 'parents_leaving' ||
+        this.prologueStage === 'beacon_pan')
+    ) {
+      return;
+    }
     soundFX.unlock();
     this.crouching = !this.crouching;
     if (this.crouching) this.virtualRunActive = false;
     soundFX.playCrouch(this.crouching);
-    if (this.crouching && this.level.id === 'prologue' && this.prologueStage === 'find_bush') {
+    if (
+      this.crouching &&
+      this.level.id === 'prologue' &&
+      (this.prologueStage === 'first_hide' || this.prologueStage === 'second_hide')
+    ) {
       this.checkPrologueHideTrigger();
     }
     if (
       this.crouching &&
+      this.level.id !== 'prologue' &&
       isActuallyShieldedFromEnemies(this.playerPos, true, this.enemies, this.level.obstacles)
     ) {
       this.bannerWordKey = 'escondido';
@@ -418,9 +434,14 @@ export class GameEngine {
     this.lastTreatLandPos = null;
     this.elapsedTime = 0;
     this.stonesThrown = 0;
-    this.prologueStage = 'find_bush';
+    this.prologueStage = 'first_hide';
     this.prologueTimer = 0;
+    this.prologueWarnWaveSent = false;
+    this.prologueSearchWaveSent = false;
     this.exitOpen = this.level.exitZone.initiallyOpen;
+    if (this.level.id === 'prologue') {
+      this.sceneManager.setActiveHideSpot('hide-bush-1');
+    }
 
     this.parents = this.level.interactables
       .filter((i) => i.kind === 'parent')
@@ -626,8 +647,12 @@ export class GameEngine {
 
     let showGuideArrowTo: Vec2 | null = null;
     if (this.screen === 'playing' && this.idleTimer > 6.0) {
-      if (this.level.id === 'prologue' && this.prologueStage === 'find_bush') {
-        showGuideArrowTo = { x: -4.6, z: -6.1 };
+      if (this.level.id === 'prologue' && this.prologueStage === 'first_hide') {
+        const s1 = this.level.interactables.find((i) => i.id === 'hide-bush-1');
+        showGuideArrowTo = s1 ? { x: s1.x, z: s1.z } : { x: 5.0, z: -0.3 };
+      } else if (this.level.id === 'prologue' && this.prologueStage === 'second_hide') {
+        const s2 = this.level.interactables.find((i) => i.id === 'hide-bush-2');
+        showGuideArrowTo = s2 ? { x: s2.x, z: s2.z } : { x: -4.6, z: -6.1 };
       } else if (!this.exitOpen && this.level.exitNeeds) {
         const next = this.level.interactables.find((i) => this.level.exitNeeds?.includes(i.id) && !this.phaseActions.isDone(i.id));
         if (next) showGuideArrowTo = { x: next.x, z: next.z };
@@ -637,11 +662,17 @@ export class GameEngine {
     }
 
     let cameraOverride: { pos: Vec2; y: number; lookAt: Vec2 } | null = null;
-    if (this.level.id === 'prologue' && this.prologueStage === 'parents_leaving') {
+    if (this.level.id === 'prologue' && this.prologueStage === 'parents_warn') {
+      cameraOverride = {
+        pos: { x: 2.6, z: 7.4 },
+        y: 10.6,
+        lookAt: { x: 3.2, z: 0.4 },
+      };
+    } else if (this.level.id === 'prologue' && this.prologueStage === 'parents_leaving') {
       cameraOverride = {
         pos: { x: 0, z: 14.5 },
         y: 12.2,
-        lookAt: { x: 0, z: 2.0 },
+        lookAt: { x: 0, z: 2.5 },
       };
     } else if (this.level.id === 'prologue' && this.prologueStage === 'beacon_pan') {
       cameraOverride = {
@@ -713,7 +744,9 @@ export class GameEngine {
 
     const inCutscene =
       this.level.id === 'prologue' &&
-      (this.prologueStage === 'parents_leaving' || this.prologueStage === 'beacon_pan');
+      (this.prologueStage === 'parents_warn' ||
+        this.prologueStage === 'parents_leaving' ||
+        this.prologueStage === 'beacon_pan');
     const moveVec = inCutscene ? { x: 0, z: 0 } : this.readMoveVector();
     const moving = Math.hypot(moveVec.x, moveVec.z) > 0.05;
     const running = moving && this.isRunningNow();
@@ -836,12 +869,15 @@ export class GameEngine {
     }
 
     this.updateHideout();
-    this.hiddenInCover = this.hideoutId !== null || isActuallyShieldedFromEnemies(
-      this.playerPos,
-      this.crouching,
-      this.enemies,
-      this.level.obstacles
-    );
+    const inParentsWarn = this.level.id === 'prologue' && this.prologueStage === 'parents_warn';
+    this.hiddenInCover = inParentsWarn
+      ? false
+      : this.hideoutId !== null || isActuallyShieldedFromEnemies(
+          this.playerPos,
+          this.crouching,
+          this.enemies,
+          this.level.obstacles
+        );
 
     // Coleta automática de itens arremessáveis (pedra, osso, graveto)
     if (!this.heldItem) {
@@ -954,26 +990,97 @@ export class GameEngine {
   }
 
   private updatePrologue(dt: number): void {
-    if (this.prologueStage === 'find_bush') {
+    if (this.prologueStage === 'first_hide') {
+      for (const p of this.parents) {
+        p.moving = false;
+        const lookAngle = Math.atan2(this.playerPos.x - p.x, this.playerPos.z - p.z);
+        p.facingAngle = lerpAngle(p.facingAngle, lookAngle, dt * 4);
+      }
+      this.checkPrologueHideTrigger();
+      return;
+    }
+
+    if (this.prologueStage === 'second_hide') {
+      for (const p of this.parents) {
+        const tx = p.id === 'mom' ? -1.1 : 1.1;
+        const tz = 4.8;
+        const dx = tx - p.x;
+        const dz = tz - p.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.12) {
+          const step = Math.min(dist, dt * 1.9);
+          p.x += (dx / dist) * step;
+          p.z += (dz / dist) * step;
+          p.moving = true;
+          p.facingAngle = lerpAngle(p.facingAngle, Math.atan2(dx, dz), dt * 6);
+          p.walkCycle += dt * 6.5;
+        } else {
+          p.moving = false;
+          p.facingAngle = lerpAngle(p.facingAngle, 0, dt * 5);
+        }
+      }
       this.checkPrologueHideTrigger();
       return;
     }
 
     this.prologueTimer += dt;
 
+    if (this.prologueStage === 'parents_warn') {
+      for (const p of this.parents) {
+        const tx = p.id === 'mom' ? 2.0 : 2.4;
+        const tz = p.id === 'mom' ? 0.4 : 1.8;
+        const dx = tx - p.x;
+        const dz = tz - p.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.15) {
+          const step = Math.min(dist, dt * 3.2);
+          p.x += (dx / dist) * step;
+          p.z += (dz / dist) * step;
+          p.moving = true;
+          p.facingAngle = lerpAngle(p.facingAngle, Math.atan2(dx, dz), dt * 7);
+          p.walkCycle += dt * 8.5;
+        } else {
+          p.moving = false;
+          const lookAngle = Math.atan2(this.playerPos.x - p.x, this.playerPos.z - p.z);
+          p.facingAngle = lerpAngle(p.facingAngle, lookAngle, dt * 7);
+        }
+      }
+
+      if (this.prologueTimer >= 0.45 && !this.prologueWarnWaveSent) {
+        this.prologueWarnWaveSent = true;
+        this.spawnSoundWave(2.2, 1.0, 4.2, '#fbbf24', 'enemy', 'NÃO!');
+      }
+
+      if (this.prologueTimer >= 3.4) {
+        this.prologueStage = 'second_hide';
+        this.prologueTimer = 0;
+        this.crouching = false;
+        this.sceneManager.setActiveHideSpot('hide-bush-2');
+        this.bannerWordKey = 'arbusto';
+        this.bannerCustomText =
+          'Os pais estão seguindo em frente... Desobedeça de novo e esconda-se ATRÁS dos arbustos à esquerda (C)!';
+        this.emit();
+      }
+      return;
+    }
+
     if (this.prologueStage === 'parents_leaving') {
-      if (this.prologueTimer < 1.2) {
+      if (this.prologueTimer < 1.5) {
         for (const p of this.parents) {
           p.moving = false;
           p.facingAngle = Math.PI + Math.sin(this.prologueTimer * 4.5 + (p.id === 'mom' ? 0 : 1.5)) * 0.9;
         }
+        if (this.prologueTimer >= 0.5 && !this.prologueSearchWaveSent) {
+          this.prologueSearchWaveSent = true;
+          this.spawnSoundWave(0, 4.4, 5.0, '#38bdf8', 'enemy', 'CADÊ?');
+        }
       } else {
         for (const p of this.parents) {
-          if (p.z < 13.0) {
+          if (p.z < 13.5) {
             p.moving = true;
             p.facingAngle = lerpAngle(p.facingAngle, 0, dt * 6);
-            p.z += dt * 3.8;
-            p.walkCycle += dt * 9.5;
+            p.z += dt * 4.0;
+            p.walkCycle += dt * 10.0;
           } else {
             p.moving = false;
             p.visible = false;
@@ -981,7 +1088,7 @@ export class GameEngine {
         }
       }
 
-      if (this.prologueTimer >= 4.3) {
+      if (this.prologueTimer >= 4.6) {
         this.prologueStage = 'beacon_pan';
         this.prologueTimer = 0;
         this.exitOpen = true;
@@ -1005,18 +1112,40 @@ export class GameEngine {
   }
 
   private checkPrologueHideTrigger(): void {
-    const spot = this.level.interactables.find((i) => i.kind === 'hideSpot');
-    if (!spot || !this.crouching) return;
-    if (distance2D(this.playerPos, spot) < 1.85) {
+    if (!this.crouching) return;
+    if (this.prologueStage === 'first_hide') {
+      const spot1 = this.level.interactables.find((i) => i.id === 'hide-bush-1');
+      if (!spot1 || distance2D(this.playerPos, spot1) >= 1.85) return;
+      this.prologueStage = 'parents_warn';
+      this.prologueTimer = 0;
+      this.prologueWarnWaveSent = false;
+      this.sceneManager.setActiveHideSpot(null);
+      soundFX.playAlertQuestion();
+      this.bannerWordKey = 'pare';
+      this.bannerCustomText = 'NÃO! Nada de esconde-esconde! Venha logo e fique atrás de mim!';
+      voicePlayer.playClip('prologue_warn', {
+        audioEnabled: this.save.profile.audioEnabled,
+        allowBrowserFallback: this.save.profile.browserVoiceFallback,
+        fallbackText: 'Ei! Eu falei nada de esconde-esconde! Venha logo e fique bem atrás de mim!',
+      });
+      this.emit();
+    } else if (this.prologueStage === 'second_hide') {
+      const spot2 = this.level.interactables.find((i) => i.id === 'hide-bush-2');
+      if (!spot2 || distance2D(this.playerPos, spot2) >= 1.85) return;
       this.prologueStage = 'parents_leaving';
       this.prologueTimer = 0;
+      this.prologueSearchWaveSent = false;
+      this.sceneManager.setActiveHideSpot(null);
       this.sceneManager.setTargetNight(true);
       soundFX.playNightTransition();
       this.bannerWordKey = 'medo';
-      this.bannerCustomText = 'Cadê a mamãe e o papai?! Já está anoitecendo...';
-      voicePlayer.playClip('prologue_hide', {
+      this.bannerCustomText =
+        'Eles não me viram e foram embora! Eu não devia ter desobedecido... Já ficou de noite!';
+      voicePlayer.playClip('prologue_lost', {
         audioEnabled: this.save.profile.audioEnabled,
         allowBrowserFallback: this.save.profile.browserVoiceFallback,
+        fallbackText:
+          'Hihi, não me acharam... Ué? Mamãe? Papai? Eles foram embora! Eu não devia ter desobedecido... já ficou de noite!',
       });
       this.emit();
     }
