@@ -7,6 +7,37 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 /**
+ * A página aberta continua sendo a antiga quando o service worker novo assume.
+ * Recarrega sozinha, mas só no menu inicial, para não interromper a partida nem a digitação do nome.
+ */
+function reloadOnNewVersion(): void {
+  if (!('serviceWorker' in navigator)) return;
+  // Sem controle anterior é a primeira visita: a página já é a mais nova
+  if (!navigator.serviceWorker.controller) return;
+
+  const title = document.getElementById('screen-title');
+  let reloading = false;
+  const tryReload = (): boolean => {
+    const onTitle = title !== null && !title.classList.contains('hidden') && !title.inert;
+    if (reloading || !onTitle || document.activeElement?.matches('input[type="text"]')) return false;
+    reloading = true;
+    window.location.reload();
+    return true;
+  };
+
+  navigator.serviceWorker.addEventListener(
+    'controllerchange',
+    () => {
+      if (tryReload()) return;
+      const timer = window.setInterval(() => {
+        if (tryReload()) window.clearInterval(timer);
+      }, 1000);
+    },
+    { once: true }
+  );
+}
+
+/**
  * Gerencia:
  * - Registro do Service Worker (PWA instalável e cache rápido no celular);
  * - Botão "Instalar no celular" (Android `beforeinstallprompt` + dica clara para iPhone/Safari);
@@ -15,6 +46,7 @@ interface BeforeInstallPromptEvent extends Event {
  */
 export function setupPwaAndMobileUi(onGraphicsChanged: () => void): void {
   syncGraphicsBodyClass();
+  reloadOnNewVersion();
 
   if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
