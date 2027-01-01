@@ -16,6 +16,7 @@ class VoicePlayer {
   private loaded = false;
   private loadingPromise: Promise<void> | null = null;
   private currentAudio: HTMLAudioElement | null = null;
+  private ambientAudio: HTMLAudioElement | null = null;
 
   public async init(): Promise<void> {
     if (this.loaded) return;
@@ -40,6 +41,11 @@ class VoicePlayer {
     return this.loadingPromise;
   }
 
+  public isPlaying(): boolean {
+    if (!this.currentAudio) return false;
+    return !this.currentAudio.paused && !this.currentAudio.ended;
+  }
+
   public stop(): void {
     if (this.currentAudio) {
       try {
@@ -50,7 +56,62 @@ class VoicePlayer {
       }
       this.currentAudio = null;
     }
+    if (this.ambientAudio) {
+      try {
+        this.ambientAudio.pause();
+        this.ambientAudio.currentTime = 0;
+      } catch {
+        // ignorar
+      }
+      this.ambientAudio = null;
+    }
     stopSpeech();
+  }
+
+  public playClipIfIdle(
+    clipId: string,
+    opts: {
+      audioEnabled: boolean;
+      allowBrowserFallback: boolean;
+      fallbackText?: string;
+    }
+  ): boolean {
+    if (this.isPlaying()) return false;
+    this.playClip(clipId, opts);
+    return true;
+  }
+
+  /** Toca fala curta/provocação de vilão com volume espacial quando não há fala principal tocando. */
+  public playAmbientVoice(
+    clipId: string,
+    opts: { audioEnabled: boolean; volume?: number }
+  ): boolean {
+    if (!opts.audioEnabled || this.isPlaying()) return false;
+    const clip = VOICE_CLIPS[clipId];
+    const filename = clip?.filename;
+    if (!filename || !this.available.has(filename)) return false;
+
+    if (this.ambientAudio) {
+      try {
+        this.ambientAudio.pause();
+        this.ambientAudio.currentTime = 0;
+      } catch {
+        // ignorar
+      }
+      this.ambientAudio = null;
+    }
+
+    const audio = new Audio(`/audio/pt-br/${filename}`);
+    const vol = opts.volume ?? 0.65;
+    audio.volume = Math.max(0.15, Math.min(0.92, vol));
+    this.ambientAudio = audio;
+    audio.addEventListener('ended', () => {
+      if (this.ambientAudio === audio) this.ambientAudio = null;
+    });
+    void audio.play().catch(() => {
+      if (this.ambientAudio === audio) this.ambientAudio = null;
+    });
+    return true;
   }
 
   public playClip(

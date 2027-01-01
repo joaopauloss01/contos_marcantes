@@ -35,6 +35,9 @@ export class HudController {
   private hudPortrait = document.getElementById('hud-portrait') as HTMLElement;
   private hudName = document.getElementById('hud-name') as HTMLElement;
   private hudStaminaFill = document.getElementById('hud-stamina-fill') as HTMLElement;
+  private hudFearWrap = document.getElementById('hud-fear-wrap') as HTMLElement | null;
+  private hudFearHeart = document.getElementById('hud-fear-heart') as HTMLElement | null;
+  private hudFearFill = document.getElementById('hud-fear-fill') as HTMLElement | null;
   private hudProgressLabel = document.getElementById('hud-progress-label') as HTMLElement;
   private hudBannerWord = document.getElementById('hud-banner-word') as HTMLElement;
   private hudBannerSub = document.getElementById('hud-banner-sub') as HTMLElement;
@@ -43,6 +46,10 @@ export class HudController {
   private hudHandIcon = document.getElementById('hud-hand-icon') as HTMLElement;
   private hudHandWord = document.getElementById('hud-hand-word') as HTMLElement;
   private audioBtn = document.getElementById('btn-toggle-audio') as HTMLButtonElement;
+  private narratorHintBtn = document.getElementById('btn-narrator-hint') as HTMLButtonElement | null;
+  private camLeftBtn = document.getElementById('btn-cam-left') as HTMLButtonElement | null;
+  private camPadBtn = document.getElementById('btn-cam-pad') as HTMLButtonElement | null;
+  private camRightBtn = document.getElementById('btn-cam-right') as HTMLButtonElement | null;
   private caughtEmoji = document.getElementById('caught-emoji') as HTMLElement;
   private caughtTitle = document.getElementById('caught-title') as HTMLElement;
   private caughtTip = document.getElementById('caught-tip') as HTMLElement;
@@ -66,6 +73,7 @@ export class HudController {
   private joystickKnob = document.getElementById('joystick-knob') as HTMLElement;
   private activeJoyPointerId: number | null = null;
   private resetJoystickFn: (() => void) | null = null;
+  private resetCamControlsFn: (() => void) | null = null;
 
   private lastSnapshot: GameSnapshot | null = null;
   private lastSave: SaveState | null = null;
@@ -83,6 +91,7 @@ export class HudController {
     this.epilogue = new Epilogue(engine, () => this.engine.goToTitle());
     this.bindEvents();
     this.bindJoystick();
+    this.bindCameraControls();
     this.engine.subscribe((snap, save) => this.render(snap, save));
   }
 
@@ -150,6 +159,7 @@ export class HudController {
     this.diaryOpener = opener;
     this.diaryOpenManual = true;
     this.resetJoystickFn?.();
+    this.resetCamControlsFn?.();
     if (this.lastSnapshot?.screen === 'playing') {
       this.engine.setPaused(true);
     }
@@ -288,11 +298,11 @@ export class HudController {
       this.openDiaryManual(ev.currentTarget as HTMLElement);
     });
 
-    // Evita que toques no HUD disparem arremesso acidental no canvas 3D
+    // Evita que toques no HUD disparem arremesso/rotação acidental no canvas 3D
     this.hud.addEventListener('pointerdown', (ev) => {
       if (
         (ev.target as HTMLElement).closest(
-          'button, #virtual-joystick, .hud-cluster, .skill-bar, .hand-slot, .save-warning'
+          'button, #virtual-joystick, .camera-controls, .hud-cluster, .skill-bar, .hand-slot, .save-warning'
         )
       ) {
         ev.stopPropagation();
@@ -301,6 +311,7 @@ export class HudController {
 
     // Botões HUD
     this.audioBtn.addEventListener('click', () => this.engine.toggleAudio());
+    this.narratorHintBtn?.addEventListener('click', () => this.engine.requestNarratorHint());
     document.getElementById('btn-restart')?.addEventListener('click', () => this.engine.restartLevel());
     document.getElementById('btn-menu')?.addEventListener('click', () => {
       this.diaryOpenManual = false;
@@ -426,6 +437,112 @@ export class HudController {
     });
   }
 
+  /**
+   * Botões de câmera (estilo Minecraft):
+   * - Segurar ⟲ / ⟳ gira suavemente; toque rápido dá um passo de 0,35 rad.
+   * - Arrastar 🎥 gira livremente; toque rápido centraliza atrás do personagem.
+   */
+  private bindCameraControls(): void {
+    const activeTurnPointers = new Map<number, HTMLElement>();
+    const bindTurnBtn = (btn: HTMLButtonElement | null, dir: -1 | 1) => {
+      if (!btn) return;
+      let downAt = 0;
+      const stop = (ev?: PointerEvent) => {
+        if (ev && !activeTurnPointers.has(ev.pointerId)) return;
+        if (ev) {
+          activeTurnPointers.delete(ev.pointerId);
+          try { btn.releasePointerCapture(ev.pointerId); } catch {}
+        } else {
+          activeTurnPointers.clear();
+        }
+        btn.classList.remove('active');
+        this.engine.setCameraTurnDir(0);
+      };
+      btn.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        downAt = performance.now();
+        activeTurnPointers.set(ev.pointerId, btn);
+        btn.classList.add('active');
+        try { btn.setPointerCapture(ev.pointerId); } catch {}
+        this.engine.setCameraTurnDir(dir);
+      });
+      btn.addEventListener('pointerup', (ev) => {
+        ev.stopPropagation();
+        const elapsed = performance.now() - downAt;
+        stop(ev);
+        if (elapsed < 180) {
+          this.engine.rotateCameraBy(dir * 0.35);
+        }
+      });
+      btn.addEventListener('pointercancel', (ev) => stop(ev));
+    };
+
+    bindTurnBtn(this.camLeftBtn, 1);
+    bindTurnBtn(this.camRightBtn, -1);
+
+    let padPointerId: number | null = null;
+    let padStartX = 0;
+    let padStartY = 0;
+    let padLastX = 0;
+    let padLastY = 0;
+    let padDragged = false;
+
+    const resetPad = () => {
+      padPointerId = null;
+      padDragged = false;
+      this.camPadBtn?.classList.remove('active');
+    };
+
+    if (this.camPadBtn) {
+      this.camPadBtn.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (padPointerId !== null) return;
+        padPointerId = ev.pointerId;
+        padStartX = ev.clientX;
+        padStartY = ev.clientY;
+        padLastX = ev.clientX;
+        padLastY = ev.clientY;
+        padDragged = false;
+        this.camPadBtn?.classList.add('active');
+        try { this.camPadBtn?.setPointerCapture(ev.pointerId); } catch {}
+      });
+      this.camPadBtn.addEventListener('pointermove', (ev) => {
+        if (ev.pointerId !== padPointerId) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!padDragged && Math.hypot(ev.clientX - padStartX, ev.clientY - padStartY) >= 8) {
+          padDragged = true;
+        }
+        if (padDragged) {
+          this.engine.rotateCameraBy(-(ev.clientX - padLastX) * 0.014, (ev.clientY - padLastY) * 0.008);
+        }
+        padLastX = ev.clientX;
+        padLastY = ev.clientY;
+      });
+      const finishPad = (ev: PointerEvent, isCancel: boolean) => {
+        if (ev.pointerId !== padPointerId) return;
+        ev.stopPropagation();
+        const wasDragged = padDragged;
+        try { this.camPadBtn?.releasePointerCapture(ev.pointerId); } catch {}
+        resetPad();
+        if (!isCancel && !wasDragged) {
+          this.engine.resetCamera();
+        }
+      };
+      this.camPadBtn.addEventListener('pointerup', (ev) => finishPad(ev, false));
+      this.camPadBtn.addEventListener('pointercancel', (ev) => finishPad(ev, true));
+    }
+
+    this.resetCamControlsFn = () => {
+      activeTurnPointers.forEach((btn) => btn.classList.remove('active'));
+      activeTurnPointers.clear();
+      this.engine.setCameraTurnDir(0);
+      resetPad();
+    };
+  }
+
   private render(snap: GameSnapshot, save: SaveState): void {
     const prevScreen = this.lastSnapshot?.screen;
     this.lastSnapshot = snap;
@@ -466,11 +583,27 @@ export class HudController {
     }
     this.browserVoiceChk.checked = profile.browserVoiceFallback;
 
-    if (snap.screen === 'playing' && snap.maxAlertLevel > 0.25) {
-      this.dangerVignette.style.opacity = String(Math.min(0.92, (snap.maxAlertLevel - 0.2) * 1.15));
+    if (snap.screen === 'playing') {
+      const alertOp = snap.maxAlertLevel > 0.25 ? (snap.maxAlertLevel - 0.2) * 1.15 : 0;
+      const fearOp = snap.fearLevel > 0.22 ? (snap.fearLevel - 0.18) * 0.85 : 0;
+      const pulseBoost = snap.fearLevel > 0.25 ? snap.heartbeatPulse * 0.16 : 0;
+      this.dangerVignette.style.opacity = String(Math.min(0.95, Math.max(alertOp, fearOp) + pulseBoost));
     } else {
       this.dangerVignette.style.opacity = '0';
     }
+
+    if (this.hudFearFill && this.hudFearWrap && this.hudFearHeart) {
+      this.hudFearFill.style.width = `${Math.round(snap.fearLevel * 100)}%`;
+      const isPanic = snap.fearLevel >= 0.7;
+      const isTense = !isPanic && snap.fearLevel >= 0.35;
+      this.hudFearWrap.classList.toggle('panic', isPanic);
+      this.hudFearWrap.classList.toggle('tense', isTense);
+      this.hudFearHeart.textContent = isPanic ? '❤️' : isTense ? '💓' : '💗';
+      const scale = 1 + snap.heartbeatPulse * (0.18 + snap.fearLevel * 0.34);
+      this.hudFearHeart.style.transform = `scale(${scale.toFixed(3)})`;
+    }
+
+    this.camPadBtn?.classList.toggle('rotated', Math.abs(snap.cameraYaw) > 0.12);
 
     this.epilogueBtn?.classList.toggle('hidden', !this.isStoryComplete(save));
     this.titleScreen.classList.toggle('hidden', snap.screen !== 'title');
@@ -499,6 +632,7 @@ export class HudController {
 
     if (snap.screen === 'caught' && prevScreen !== 'caught') {
       this.resetJoystickFn?.();
+      this.resetCamControlsFn?.();
       document.getElementById('btn-retry-caught')?.focus();
     }
 

@@ -295,6 +295,96 @@ class SoundFX {
     osc.start(now);
     osc.stop(now + 0.055);
   }
+
+  /** Batimento cardíaco duplo ("tum-tum") filtrado, escalado pela tensão (0..1). */
+  public playHeartbeat(intensity: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const clamped = Math.max(0, Math.min(1, intensity));
+    const peak = 0.045 + clamped * 0.195;
+    const now = ctx.currentTime;
+    const beats: Array<{ delay: number; f0: number; f1: number; dur: number; amp: number }> = [
+      { delay: 0, f0: 62, f1: 36, dur: 0.13, amp: peak },
+      { delay: 0.145, f0: 54, f1: 30, dur: 0.11, amp: peak * 0.72 },
+    ];
+    for (const b of beats) {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(b.f0, now + b.delay);
+      osc.frequency.exponentialRampToValueAtTime(b.f1, now + b.delay + b.dur);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(160, now + b.delay);
+      gain.gain.setValueAtTime(0.0001, now + b.delay);
+      gain.gain.linearRampToValueAtTime(b.amp, now + b.delay + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + b.delay + b.dur);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + b.delay);
+      osc.stop(now + b.delay + b.dur + 0.02);
+    }
+  }
+
+  /** Som curto e lúdico de toque/tapa na tela para feedback tátil de BATER. */
+  public playTapHit(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 0.075);
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1200, now);
+    bp.Q.setValueAtTime(1.0, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.09, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+
+    const osc = ctx.createOscillator();
+    const oGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(260, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.08);
+    oGain.gain.setValueAtTime(0.085, now);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    osc.connect(oGain);
+    oGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  public vibratePattern(pattern: number | number[]): void {
+    if (!this.enabled) return;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      // Vibração opcional — ignora em navegadores sem suporte
+    }
+  }
+
+  public stopVibration(): void {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(0);
+      }
+    } catch {
+      // ignorar
+    }
+  }
 }
 
 export const soundFX = new SoundFX();

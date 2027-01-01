@@ -4,18 +4,20 @@
  * o jogo não faz requests 404 nem força a voz robótica do navegador automaticamente.
  */
 
+import { IMMERSION_VOICES } from './content/immersion_voices';
 import { PHASE_03_04_VOICES } from './content/phase03_04_voices';
 import { PHASE_05_11_VOICES } from './content/phase05_11_voices';
 
 export interface VoiceClip {
   id: string;
   filename: string;
-  speaker: 'Narrador' | 'Léo/Lia' | 'Pais' | 'Policial Helena' | 'Palavra';
+  speaker: 'Narrador' | 'Léo/Lia' | 'Pais' | 'Policial Helena' | 'Palavra' | 'Vilão';
   tone: string;
   text: string;
 }
 
 export const VOICE_CLIPS: Record<string, VoiceClip> = {
+  ...IMMERSION_VOICES,
   ...PHASE_03_04_VOICES,
   ...PHASE_05_11_VOICES,
   // === PRÓLOGO ===

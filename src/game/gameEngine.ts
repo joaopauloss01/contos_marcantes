@@ -1,12 +1,19 @@
+import { clampCameraPitch, normalizeAngle, screenInputToWorldMove } from '../core/cameraMath';
 import {
   applyDifficultyToLevel,
   getDifficulty,
   isPositionLitByStreetLight,
   pickBestDifficulty,
 } from '../core/difficulty';
+import { computeFearLevel } from '../core/fear';
 import { LEVELS } from '../core/levels';
 import { PHASE_01_THIEVES } from '../core/levels/phase01_thieves';
 import { getWord } from '../core/literacy';
+import {
+  pickNarratorCoachTip,
+  RETRY_COACH_TIP,
+  type CoachContext,
+} from '../core/narratorCoach';
 import {
   buildNavGrid,
   distance2D,
@@ -37,6 +44,7 @@ import type {
   ThrownObject,
   Vec2,
 } from '../core/types';
+import { playMonsterSound } from '../render/monsterAudio';
 import { SceneManager, type ParentAnimState } from '../render/sceneManager';
 import { phaseSounds, playPhaseSound } from '../render/phaseSounds';
 import { soundFX } from '../render/soundFX';
@@ -127,6 +135,39 @@ export class GameEngine {
   /** Toggle de correr no celular/toque (permite correr usando só o polegar no joystick). */
   private virtualRunActive = false;
 
+  // Câmera orbital estilo Minecraft (yaw/pitch)
+  private cameraYaw = 0;
+  private targetCameraYaw = 0;
+  private cameraPitch = 0;
+  private targetCameraPitch = 0;
+  private camTurnDir: -1 | 0 | 1 = 0;
+  private hasRotatedCamera = false;
+  private activeCamPointerId: number | null = null;
+  private camDragStartX = 0;
+  private camDragStartY = 0;
+  private camDragLastX = 0;
+  private camDragLastY = 0;
+  private camDragged = false;
+
+  // Medo, batimento cardíaco e vibração
+  private fearLevel = 0;
+  private beatPulse = 0;
+  private heartbeatTimer = 0.6;
+  private nearestEnemyDist = Infinity;
+  private chasedNow = false;
+
+  // Sons/falas ambientes dos monstros e guia da narradora
+  private enemyAudioTimer = 2.8;
+  private coachCooldown = 9.0;
+  private usedCoachTips = new Set<string>();
+  private heldItemDuration = 0;
+  private recentDistractionTimer = 0;
+  private lastLevelCaughtCount = 0;
+
+  // Animação curta de bater / tapa na tela
+  private hitAnimTimer = 0;
+  private readonly hitAnimDuration = 0.28;
+
   private readonly phaseActions = new PhaseActions({
     getLevel: () => this.level,
     getPlayerPos: () => this.playerPos,
@@ -210,6 +251,7 @@ export class GameEngine {
     if (paused) {
       this.clearLiveInputs();
       this.aimingThrow = false;
+      soundFX.stopVibration();
     }
     this.emit();
   }
@@ -218,6 +260,89 @@ export class GameEngine {
     this.keys.clear();
     this.virtualInput = { x: 0, z: 0 };
     this.virtualRunActive = false;
+    this.camTurnDir = 0;
+    this.activeCamPointerId = null;
+    this.camDragged = false;
+  }
+
+  public rotateCameraBy(deltaYaw: number, deltaPitch = 0): void {
+    if (this.screen !== 'playing' || this.paused) return;
+    if (this.isPrologueCutscene()) return;
+    this.targetCameraYaw = normalizeAngle(this.targetCameraYaw + deltaYaw);
+    if (deltaPitch !== 0) {
+      this.targetCameraPitch = clampCameraPitch(this.targetCameraPitch + deltaPitch);
+    }
+    if (Math.abs(deltaYaw) > 0.001 || Math.abs(deltaPitch) > 0.001) {
+      this.hasRotatedCamera = true;
+    }
+  }
+
+  public setCameraTurnDir(dir: -1 | 0 | 1): void {
+    if (this.paused || this.screen !== 'playing') {
+      this.camTurnDir = 0;
+      return;
+    }
+    this.camTurnDir = dir;
+    if (dir !== 0) this.hasRotatedCamera = true;
+  }
+
+  public resetCamera(): void {
+    if (this.screen !== 'playing' || this.paused) return;
+    this.targetCameraYaw = 0;
+    this.targetCameraPitch = 0;
+    soundFX.playClick();
+    this.emit();
+  }
+
+  private isPrologueCutscene(): boolean {
+    return (
+      this.level.id === 'prologue' &&
+      (this.prologueStage === 'parents_warn' ||
+        this.prologueStage === 'parents_leaving' ||
+        this.prologueStage === 'beacon_pan')
+    );
+  }
+
+  public requestNarratorHint(): void {
+    if (this.screen !== 'playing' || this.paused) return;
+    soundFX.unlock();
+    if (this.level.id === 'prologue') {
+      this.bannerWordKey = this.prologueStage === 'go_exit' ? 'policia' : 'aqui';
+      if (this.prologueStage === 'first_hide') {
+        this.bannerCustomText = this.level.hintText;
+        voicePlayer.playClip('prologue_stay_close', {
+          audioEnabled: true,
+          allowBrowserFallback: true,
+          fallbackText: this.level.introSpeech,
+        });
+      } else if (this.prologueStage === 'second_hide') {
+        voicePlayer.playClip('prologue_warn', {
+          audioEnabled: true,
+          allowBrowserFallback: true,
+          fallbackText: this.bannerCustomText ?? this.level.hintText,
+        });
+      } else {
+        voicePlayer.playClip('prologue_beacon', {
+          audioEnabled: true,
+          allowBrowserFallback: true,
+          fallbackText: 'Siga a luz azul girando da Delegacia de Polícia!',
+        });
+      }
+      this.emit();
+      return;
+    }
+    const tip = pickNarratorCoachTip({ ...this.buildCoachContext(), manualRequest: true });
+    if (!tip) return;
+    this.bannerWordKey = tip.wordKey;
+    this.bannerCustomText = tip.text;
+    this.usedCoachTips.add(tip.clipId);
+    this.coachCooldown = 14.0;
+    voicePlayer.playClip(tip.clipId, {
+      audioEnabled: true,
+      allowBrowserFallback: true,
+      fallbackText: tip.text,
+    });
+    this.emit();
   }
 
   private hasSkill(skill: SkillId): boolean {
@@ -225,15 +350,30 @@ export class GameEngine {
   }
 
   public startLevel(levelId: LevelId): void {
+    const isRetryAfterCatch = this.screen === 'caught' && this.level.id === levelId && levelId !== 'prologue';
     soundFX.unlock();
     soundFX.playClick();
     voicePlayer.stop();
+    soundFX.stopVibration();
     this.paused = false;
     this.clearLiveInputs();
     this.screen = 'playing';
     this.loadLevelInternal(LEVELS[levelId], false);
     this.emit();
     if (this.level.enemies.some((e) => e.kind === 'wolf')) phaseSounds.playHowl();
+    if (isRetryAfterCatch) {
+      this.lastLevelCaughtCount += 1;
+      this.bannerWordKey = RETRY_COACH_TIP.wordKey;
+      this.bannerCustomText = RETRY_COACH_TIP.text;
+      voicePlayer.playClip(RETRY_COACH_TIP.clipId, {
+        audioEnabled: this.save.profile.audioEnabled,
+        allowBrowserFallback: this.save.profile.browserVoiceFallback,
+        fallbackText: RETRY_COACH_TIP.text,
+      });
+      this.emit();
+      return;
+    }
+    this.lastLevelCaughtCount = 0;
     const introClipId = levelId === 'prologue' ? 'prologue_stay_close' : `${levelId}_intro`;
     voicePlayer.playClip(introClipId, {
       audioEnabled: this.save.profile.audioEnabled,
@@ -249,6 +389,7 @@ export class GameEngine {
   public goToTitle(): void {
     soundFX.playClick();
     voicePlayer.stop();
+    soundFX.stopVibration();
     this.paused = false;
     this.screen = 'title';
     this.aimingThrow = false;
@@ -260,8 +401,12 @@ export class GameEngine {
   public toggleAudio(): void {
     const next = !this.save.profile.audioEnabled;
     this.updateProfile({ audioEnabled: next, sfxEnabled: next });
-    if (!next) voicePlayer.stop();
-    else soundFX.playClick();
+    if (!next) {
+      voicePlayer.stop();
+      soundFX.stopVibration();
+    } else {
+      soundFX.playClick();
+    }
   }
 
   public applyGraphicsMode(): void {
@@ -355,7 +500,49 @@ export class GameEngine {
   public useSkill(skill: SkillId): void {
     if (this.screen !== 'playing' || this.paused || !this.hasSkill(skill)) return;
     soundFX.unlock();
+    if (skill === 'hit') {
+      this.triggerHitAction();
+      return;
+    }
     this.phaseActions.use(skill);
+  }
+
+  private triggerHitAction(tapWorldPos?: Vec2, silentMiss = false): void {
+    this.hitAnimTimer = this.hitAnimDuration;
+    soundFX.playTapHit();
+    soundFX.vibratePattern(24);
+    const hitObject = this.phaseActions.use('hit', tapWorldPos, silentMiss);
+    if (!hitObject) {
+      const fxPos = {
+        x: this.playerPos.x + Math.sin(this.playerFacing) * 0.9,
+        z: this.playerPos.z + Math.cos(this.playerFacing) * 0.9,
+      };
+      this.spawnSoundWave(fxPos.x, fxPos.z, 1.85, '#fbbf24', 'player', 'PAF!');
+    }
+    this.emit();
+  }
+
+  private buildCoachContext(): CoachContext {
+    return {
+      levelId: this.level.id,
+      isPrologue: this.level.id === 'prologue',
+      elapsedTime: this.elapsedTime,
+      idleTimer: this.idleTimer,
+      fearLevel: this.fearLevel,
+      chased: this.chasedNow,
+      hiddenInCover: this.hiddenInCover,
+      inHideout: this.hideoutId !== null,
+      nearestEnemyDist: this.nearestEnemyDist,
+      heldItem: this.heldItem,
+      heldItemDuration: this.heldItemDuration,
+      exitOpen: this.exitOpen,
+      hasNearHitTarget: this.phaseActions.hasNearHitTarget(this.playerPos),
+      hasHitSkill: this.hasSkill('hit'),
+      hasRotatedCamera: this.hasRotatedCamera,
+      caughtCount: this.lastLevelCaughtCount,
+      recentDistraction: this.recentDistractionTimer > 0,
+      usedTipIds: this.usedCoachTips,
+    };
   }
 
   public triggerThrowButton(): void {
@@ -433,6 +620,9 @@ export class GameEngine {
       caughtCount: this.caughtCount,
       muted: !this.save.profile.audioEnabled,
       maxAlertLevel,
+      fearLevel: this.fearLevel,
+      heartbeatPulse: this.beatPulse,
+      cameraYaw: this.cameraYaw,
       storageWarning: this.storageWarning,
     };
   }
@@ -487,6 +677,22 @@ export class GameEngine {
     this.prologueWarnWaveSent = false;
     this.prologueSearchWaveSent = false;
     this.exitOpen = this.level.exitZone.initiallyOpen;
+    this.cameraYaw = 0;
+    this.targetCameraYaw = 0;
+    this.cameraPitch = 0;
+    this.targetCameraPitch = 0;
+    this.camTurnDir = 0;
+    this.fearLevel = 0;
+    this.beatPulse = 0;
+    this.heartbeatTimer = 0.6;
+    this.nearestEnemyDist = Infinity;
+    this.chasedNow = false;
+    this.enemyAudioTimer = 2.8;
+    this.coachCooldown = 9.0;
+    this.usedCoachTips.clear();
+    this.heldItemDuration = 0;
+    this.recentDistractionTimer = 0;
+    this.hitAnimTimer = 0;
     if (this.level.id === 'prologue') {
       this.sceneManager.setActiveHideSpot('hide-bush-1');
     }
@@ -540,21 +746,81 @@ export class GameEngine {
     document.addEventListener('visibilitychange', this.onVisibilityChange);
 
     const dom = this.sceneManager.renderer.domElement;
-    dom.addEventListener('pointermove', (ev) => {
-      if (this.screen !== 'playing' || this.paused || !this.heldItem) return;
-      this.mouseGroundTarget = this.sceneManager.screenToGround(ev.clientX, ev.clientY);
-    });
+    dom.style.touchAction = 'none';
+    dom.addEventListener('contextmenu', (ev) => ev.preventDefault());
+
     dom.addEventListener('pointerdown', (ev) => {
       if (this.screen !== 'playing' || this.paused) return;
       if (ev.target !== dom) return;
+      if (ev.pointerType === 'mouse' && ev.button !== 0 && ev.button !== 2) return;
       soundFX.unlock();
-      if (this.heldItem && this.hasSkill('throw')) {
-        const hit = this.sceneManager.screenToGround(ev.clientX, ev.clientY);
-        if (hit) {
-          this.throwItemTo(this.clampThrowTarget(hit));
-        }
+      if (this.activeCamPointerId !== null) return;
+      this.activeCamPointerId = ev.pointerId;
+      this.camDragStartX = ev.clientX;
+      this.camDragStartY = ev.clientY;
+      this.camDragLastX = ev.clientX;
+      this.camDragLastY = ev.clientY;
+      this.camDragged = false;
+      try {
+        dom.setPointerCapture(ev.pointerId);
+      } catch {
+        // fallback gracioso
       }
     });
+
+    dom.addEventListener('pointermove', (ev) => {
+      if (this.screen !== 'playing' || this.paused) return;
+      if (ev.pointerId === this.activeCamPointerId) {
+        if (!this.camDragged && Math.hypot(ev.clientX - this.camDragStartX, ev.clientY - this.camDragStartY) >= 10) {
+          this.camDragged = true;
+        }
+        if (this.camDragged) {
+          const dx = ev.clientX - this.camDragLastX;
+          const dy = ev.clientY - this.camDragLastY;
+          this.rotateCameraBy(-dx * 0.0085, dy * 0.0045);
+        }
+        this.camDragLastX = ev.clientX;
+        this.camDragLastY = ev.clientY;
+      }
+      if (this.heldItem && ev.pointerType === 'mouse') {
+        this.mouseGroundTarget = this.sceneManager.screenToGround(ev.clientX, ev.clientY);
+      }
+    });
+
+    const endCanvasPointer = (ev: PointerEvent, isCancel: boolean) => {
+      if (ev.pointerId !== this.activeCamPointerId) return;
+      const wasDragged = this.camDragged;
+      this.activeCamPointerId = null;
+      this.camDragged = false;
+      try {
+        dom.releasePointerCapture(ev.pointerId);
+      } catch {
+        // ignorar
+      }
+      if (!isCancel && !wasDragged && this.screen === 'playing' && !this.paused && !this.isPrologueCutscene()) {
+        if (ev.pointerType !== 'mouse' || ev.button === 0) {
+          this.handleCanvasTap(ev.clientX, ev.clientY);
+        }
+      }
+    };
+
+    dom.addEventListener('pointerup', (ev) => endCanvasPointer(ev, false));
+    dom.addEventListener('pointercancel', (ev) => endCanvasPointer(ev, true));
+  }
+
+  private handleCanvasTap(clientX: number, clientY: number): void {
+    const tapWorld = this.sceneManager.screenToGround(clientX, clientY);
+    if (this.hasSkill('hit') && tapWorld && this.phaseActions.findHitTargetAt(this.playerPos, tapWorld)) {
+      this.triggerHitAction(tapWorld);
+      return;
+    }
+    if (this.heldItem && this.hasSkill('throw') && tapWorld) {
+      this.throwItemTo(this.clampThrowTarget(tapWorld));
+      return;
+    }
+    if (this.hasSkill('hit')) {
+      this.triggerHitAction(tapWorld ?? undefined, true);
+    }
   }
 
   private onWindowBlur = (): void => {
@@ -613,6 +879,12 @@ export class GameEngine {
       this.useSkill('mimic');
     } else if (code === 'KeyX') {
       this.useSkill('hit');
+    } else if (code === 'KeyJ' || code === 'BracketLeft') {
+      this.rotateCameraBy(0.45);
+    } else if (code === 'KeyL' || code === 'BracketRight') {
+      this.rotateCameraBy(-0.45);
+    } else if (code === 'KeyK') {
+      this.resetCamera();
     } else if (code === 'KeyR') {
       this.restartLevel();
     } else if (code === 'Escape' && this.aimingThrow) {
@@ -694,6 +966,12 @@ export class GameEngine {
 
     if (this.screen === 'playing' && !this.paused) {
       this.time += dt;
+      if (this.camTurnDir !== 0 && !this.isPrologueCutscene()) {
+        this.targetCameraYaw = normalizeAngle(this.targetCameraYaw + this.camTurnDir * dt * 2.1);
+      }
+      const yawDiff = normalizeAngle(this.targetCameraYaw - this.cameraYaw);
+      this.cameraYaw = normalizeAngle(this.cameraYaw + yawDiff * Math.min(1, dt * 11));
+      this.cameraPitch += (this.targetCameraPitch - this.cameraPitch) * Math.min(1, dt * 11);
       this.updatePlaying(dt);
     } else if (this.screen === 'title') {
       this.time += dt;
@@ -703,6 +981,10 @@ export class GameEngine {
     const jumpY =
       this.jumpTimer > 0
         ? Math.sin((this.jumpTimer / this.jumpDuration) * Math.PI) * 1.35
+        : 0;
+    const hitSwing =
+      this.hitAnimTimer > 0
+        ? 1 - this.hitAnimTimer / this.hitAnimDuration
         : 0;
 
     let aimPreview: { from: Vec2; to: Vec2 } | null = null;
@@ -765,6 +1047,7 @@ export class GameEngine {
         jumpY,
         heldItem: this.heldItem,
         walkCycle: this.playerWalkCycle,
+        hitSwing,
       },
       parents: this.parents,
       enemies: this.enemies,
@@ -773,10 +1056,12 @@ export class GameEngine {
       aimPreview,
       showGuideArrowTo,
       cameraOverride,
+      cameraYaw: this.cameraYaw,
+      cameraPitch: this.cameraPitch,
     });
 
     this.hudThrottle += dt;
-    if (this.screen === 'playing' && !this.paused && this.hudThrottle >= 0.1) {
+    if (this.screen === 'playing' && !this.paused && this.hudThrottle >= 0.08) {
       this.hudThrottle = 0;
       this.emit();
     }
@@ -799,7 +1084,8 @@ export class GameEngine {
       x /= len;
       z /= len;
     }
-    return { x, z };
+    if (len < 0.001) return { x: 0, z: 0 };
+    return screenInputToWorldMove(x, z, this.cameraYaw);
   }
 
   private updatePlaying(dt: number): void {
@@ -1043,6 +1329,74 @@ export class GameEngine {
     this.updateEnemies(dt, true);
     if (this.screen !== 'playing') return;
 
+    if (this.hitAnimTimer > 0) this.hitAnimTimer = Math.max(0, this.hitAnimTimer - dt);
+    if (this.recentDistractionTimer > 0) this.recentDistractionTimer = Math.max(0, this.recentDistractionTimer - dt);
+    if (this.heldItem) this.heldItemDuration += dt;
+    else this.heldItemDuration = 0;
+
+    // Medo, batimento cardíaco e vibração tátil no celular
+    const isNightPrologue =
+      this.level.id === 'prologue' &&
+      (this.prologueStage === 'parents_leaving' ||
+        this.prologueStage === 'beacon_pan' ||
+        this.prologueStage === 'go_exit');
+    const fear = computeFearLevel(
+      this.playerPos,
+      this.enemies.map((e) => ({
+        x: e.x,
+        z: e.z,
+        state: e.state,
+        alertProgress: e.alertProgress,
+        visionRange: e.def.visionRange,
+        hearingRadius: e.def.hearingRadius,
+        listening: e.listening,
+        distractedByTreat: e.distractedByTreat,
+      })),
+      {
+        hiddenInCover: this.hiddenInCover,
+        inHideout: this.hideoutId !== null,
+        isNightPrologue,
+      }
+    );
+    this.nearestEnemyDist = fear.nearestEnemyDist;
+    this.chasedNow = fear.chased;
+    const fearRate = fear.fearLevel > this.fearLevel ? 2.8 : 1.1;
+    this.fearLevel += (fear.fearLevel - this.fearLevel) * Math.min(1, dt * fearRate);
+    this.beatPulse = Math.max(0, this.beatPulse - dt * 4.2);
+
+    this.heartbeatTimer -= dt;
+    if (this.heartbeatTimer <= 0 && this.fearLevel >= 0.16) {
+      const bpm = Math.round(62 + this.fearLevel * 94);
+      this.heartbeatTimer = 60 / bpm;
+      this.beatPulse = 1;
+      soundFX.playHeartbeat(this.fearLevel);
+      if (this.fearLevel >= 0.35) {
+        const strong = Math.round(18 + this.fearLevel * 38);
+        const soft = Math.round(10 + this.fearLevel * 22);
+        soundFX.vibratePattern([strong, 95, soft]);
+      }
+    }
+
+    // Guia e incentivo automático da narradora
+    this.coachCooldown -= dt;
+    if (this.coachCooldown <= 0 && !voicePlayer.isPlaying() && !inCutscene) {
+      const tip = pickNarratorCoachTip(this.buildCoachContext());
+      if (tip) {
+        this.bannerWordKey = tip.wordKey;
+        this.bannerCustomText = tip.text;
+        if (tip.oncePerPhase) this.usedCoachTips.add(tip.clipId);
+        this.coachCooldown = 15.0;
+        voicePlayer.playClipIfIdle(tip.clipId, {
+          audioEnabled: this.save.profile.audioEnabled,
+          allowBrowserFallback: this.save.profile.browserVoiceFallback,
+          fallbackText: tip.text,
+        });
+        this.emit();
+      } else {
+        this.coachCooldown = 1.5;
+      }
+    }
+
     if (!this.exitOpen && this.level.exitClosedText && isPointInRect(this.playerPos, this.level.exitZone)) {
       this.bannerWordKey = this.level.exitZone.labelWordKey;
       this.bannerCustomText = this.level.exitClosedText;
@@ -1261,6 +1615,7 @@ export class GameEngine {
         e.waitTimer = 0;
         e.stuckTimer = 0;
         e.alertProgress = 0.25;
+        this.recentDistractionTimer = 3.0;
         soundFX.playDogBark();
         continue;
       }
@@ -1275,12 +1630,39 @@ export class GameEngine {
         e.waitTimer = 0;
         e.stuckTimer = 0;
         e.alertProgress = Math.max(e.alertProgress, 0.35);
+        if (source === 'stone' || source === 'treat') {
+          this.recentDistractionTimer = 3.0;
+        }
       }
     }
   }
 
   private updateEnemies(dt: number, detectPlayer: boolean): void {
     const diffCfg = getDifficulty(this.save.profile.difficulty);
+    if (detectPlayer) {
+      this.enemyAudioTimer -= dt;
+      if (this.enemyAudioTimer <= 0) {
+        let nearest: EnemyRuntime | null = null;
+        let bestDist = 14.5;
+        for (const e of this.enemies) {
+          if (e.state === 'flee' || e.state === 'rest' || e.distractedByTreat) continue;
+          const d = distance2D(this.playerPos, e);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = e;
+          }
+        }
+        if (nearest) {
+          const event = nearest.state === 'chase' ? 'chase' : nearest.state === 'investigate' ? 'alert' : 'ambient';
+          const vis = playMonsterSound(nearest.def.kind, event, bestDist, this.save.profile.audioEnabled);
+          this.spawnSoundWave(nearest.x, nearest.z, vis.radius, vis.color, 'enemy', vis.label);
+          this.enemyAudioTimer =
+            nearest.state === 'chase' ? 2.8 + Math.random() * 1.7 : 4.2 + Math.random() * 4.6;
+        } else {
+          this.enemyAudioTimer = 2.0;
+        }
+      }
+    }
     const exposedUnderLight =
       detectPlayer &&
       diffCfg.lightExposureBonus > 0 &&
@@ -1335,7 +1717,10 @@ export class GameEngine {
         if (seesPlayer) {
           if (e.state !== 'chase') {
             e.state = 'chase';
-            soundFX.playDogBark();
+            const vis = playMonsterSound(e.def.kind, 'chase', distance2D(this.playerPos, e), this.save.profile.audioEnabled);
+            this.spawnSoundWave(e.x, e.z, vis.radius, vis.color, 'enemy', vis.label);
+            soundFX.vibratePattern([70, 40, 90]);
+            this.enemyAudioTimer = 2.8;
             this.tryRadioAlert(e, diffCfg.radioAlertRadius);
           }
           e.alertProgress = 1;
@@ -1412,6 +1797,10 @@ export class GameEngine {
             if (e.def.chaseSeconds) {
               e.stateTimer = e.def.chaseSeconds;
               playPhaseSound(e.def.chaseSound ?? 'growl');
+              const vis = playMonsterSound(e.def.kind, 'chase', distance2D(this.playerPos, e), this.save.profile.audioEnabled);
+              this.spawnSoundWave(e.x, e.z, vis.radius, vis.color, 'enemy', vis.label);
+              soundFX.vibratePattern([70, 40, 90]);
+              this.enemyAudioTimer = 2.8;
               this.bannerWordKey = 'correr';
               this.bannerCustomText = 'Ele te viu! COR-RA!';
               this.emit();
@@ -1573,6 +1962,7 @@ export class GameEngine {
       e.stuckTimer = 0;
       e.path = mode === 'scare' && e.def.fleeTo ? this.pathTo(e, e.def.fleeTo) : [];
     }
+    if (count > 0) this.recentDistractionTimer = 3.0;
     return count;
   }
 
@@ -1793,6 +2183,7 @@ export class GameEngine {
     this.caughtCount += 1;
     this.sceneManager.triggerShake(0.45);
     soundFX.playCaughtSpook();
+    soundFX.vibratePattern([110, 50, 140]);
     voicePlayer.playClip(`${this.level.id}_caught`, {
       audioEnabled: this.save.profile.audioEnabled,
       allowBrowserFallback: this.save.profile.browserVoiceFallback,
@@ -1802,6 +2193,7 @@ export class GameEngine {
 
   private onPhaseVictory(): void {
     this.screen = 'victory';
+    soundFX.stopVibration();
     soundFX.playVictory();
     const num = this.level.number;
     if (num > 0) {
