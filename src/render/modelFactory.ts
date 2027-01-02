@@ -28,6 +28,7 @@ export interface CharacterPose {
   jumpY: number;
   heldItem: ThrowableKind | null;
   walkCycle: number;
+  hitSwing?: number; // 0..1
 }
 
 export interface CharacterRig {
@@ -353,14 +354,16 @@ export function createChildRig(
       const amp = pose.running ? 0.85 : pose.sneaking ? 0.35 : 0.6;
       leftLeg.rotation.x = swing * amp;
       rightLeg.rotation.x = -swing * amp;
+      const hitSwing = pose.hitSwing && pose.hitSwing > 0 ? Math.sin(pose.hitSwing * Math.PI) : 0;
       leftArm.rotation.x = -swing * amp * 0.7;
-      rightArm.rotation.x = pose.heldItem ? -0.9 : swing * amp * 0.7;
+      rightArm.rotation.x = hitSwing > 0 ? -1.7 * hitSwing : pose.heldItem ? -0.9 : swing * amp * 0.7;
 
       const crouchScaleY = pose.crouching ? 0.66 : 1;
       const bob = pose.moving ? Math.abs(Math.cos(pose.walkCycle)) * (pose.running ? 0.08 : 0.03) : 0;
       bodyPivot.scale.y += (crouchScaleY - bodyPivot.scale.y) * 0.25;
       bodyPivot.position.y = pose.jumpY + bob;
       bodyPivot.rotation.x = pose.running ? 0.18 : pose.crouching ? 0.22 : 0;
+      bodyPivot.rotation.y = hitSwing * 0.35;
 
       heldStone.visible = pose.heldItem === 'stone' || pose.heldItem === 'can';
       heldBone.visible = pose.heldItem === 'bone';

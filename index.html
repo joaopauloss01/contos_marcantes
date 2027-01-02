@@ -169,8 +169,15 @@
                   <div class="stamina-fill" id="hud-stamina-fill"></div>
                 </div>
               </div>
+              <div class="fear-wrap" id="hud-fear-wrap" title="Coração acelerado (medo)">
+                <span class="fear-heart" id="hud-fear-heart" aria-hidden="true">💗</span>
+                <div class="fear-track">
+                  <div class="fear-fill" id="hud-fear-fill"></div>
+                </div>
+              </div>
             </div>
             <button type="button" id="btn-toggle-audio" class="hud-icon-btn" title="Ligar/Desligar som e voz">🔊</button>
+            <button type="button" id="btn-narrator-hint" class="hud-icon-btn hint-btn" title="Ouvir dica da narradora" aria-label="Ouvir dica da narradora">💡</button>
           </div>
 
           <button type="button" id="hud-literacy-banner" class="literacy-banner" aria-live="polite" title="Clique para ouvir a palavra">
@@ -208,54 +215,61 @@
             <div id="joystick-knob" class="joystick-knob"></div>
           </div>
 
-          <div class="hud-right-controls">
-            <div class="skill-bar" id="hud-skill-bar">
-              <button type="button" class="skill-btn" id="btn-skill-crouch" data-skill="crouch">
-                <span class="skill-key">C</span>
-                <span class="skill-emoji" aria-hidden="true">🙈</span>
-                <span class="skill-label" id="lbl-crouch">A-BAI-XAR</span>
-              </button>
-              <button type="button" class="skill-btn" id="btn-skill-sneak" data-skill="sneak">
-                <span class="skill-key">Q</span>
-                <span class="skill-emoji" aria-hidden="true">🤫</span>
-                <span class="skill-label" id="lbl-sneak">SI-LÊN-CIO</span>
-              </button>
-              <button type="button" class="skill-btn" id="btn-skill-run" data-skill="run">
-                <span class="skill-key">Shift</span>
-                <span class="skill-emoji" aria-hidden="true">🏃</span>
-                <span class="skill-label" id="lbl-run">COR-RER</span>
-              </button>
-              <button type="button" class="skill-btn" id="btn-skill-jump" data-skill="jump">
-                <span class="skill-key">Espaço</span>
-                <span class="skill-emoji" aria-hidden="true">🦘</span>
-                <span class="skill-label" id="lbl-jump">PU-LAR</span>
-              </button>
-              <button type="button" class="skill-btn" id="btn-skill-throw" data-skill="throw">
-                <span class="skill-key">E</span>
-                <span class="skill-emoji" aria-hidden="true">🎯</span>
-                <span class="skill-label" id="lbl-throw">JO-GAR</span>
-              </button>
-              <button type="button" class="skill-btn hidden" id="btn-skill-whistle" data-skill="whistle">
-                <span class="skill-key">V</span>
-                <span class="skill-emoji" aria-hidden="true">🎵</span>
-                <span class="skill-label" id="lbl-whistle">AS-SO-BI-AR</span>
-              </button>
-              <button type="button" class="skill-btn hidden" id="btn-skill-mimic" data-skill="mimic">
-                <span class="skill-key">G</span>
-                <span class="skill-emoji" aria-hidden="true">🚨</span>
-                <span class="skill-label" id="lbl-mimic">I-MI-TAR</span>
-              </button>
-              <button type="button" class="skill-btn hidden" id="btn-skill-hit" data-skill="hit">
-                <span class="skill-key">X</span>
-                <span class="skill-emoji" aria-hidden="true">👊</span>
-                <span class="skill-label" id="lbl-hit">BA-TER</span>
-              </button>
+          <div class="hud-bottom-right">
+            <div class="camera-controls" id="camera-controls" aria-label="Girar câmera">
+              <button type="button" id="btn-cam-left" class="cam-btn" title="Girar câmera à esquerda ([ ou J)" aria-label="Girar câmera à esquerda">⟲</button>
+              <button type="button" id="btn-cam-pad" class="cam-btn cam-pad-btn" title="Arraste para girar ou toque para centralizar câmera (K)" aria-label="Arrastar ou centralizar câmera">🎥</button>
+              <button type="button" id="btn-cam-right" class="cam-btn" title="Girar câmera à direita (] ou L)" aria-label="Girar câmera à direita">⟳</button>
             </div>
+            <div class="hud-right-controls">
+              <div class="skill-bar" id="hud-skill-bar">
+                <button type="button" class="skill-btn" id="btn-skill-crouch" data-skill="crouch">
+                  <span class="skill-key">C</span>
+                  <span class="skill-emoji" aria-hidden="true">🙈</span>
+                  <span class="skill-label" id="lbl-crouch">A-BAI-XAR</span>
+                </button>
+                <button type="button" class="skill-btn" id="btn-skill-sneak" data-skill="sneak">
+                  <span class="skill-key">Q</span>
+                  <span class="skill-emoji" aria-hidden="true">🤫</span>
+                  <span class="skill-label" id="lbl-sneak">SI-LÊN-CIO</span>
+                </button>
+                <button type="button" class="skill-btn" id="btn-skill-run" data-skill="run">
+                  <span class="skill-key">Shift</span>
+                  <span class="skill-emoji" aria-hidden="true">🏃</span>
+                  <span class="skill-label" id="lbl-run">COR-RER</span>
+                </button>
+                <button type="button" class="skill-btn" id="btn-skill-jump" data-skill="jump">
+                  <span class="skill-key">Espaço</span>
+                  <span class="skill-emoji" aria-hidden="true">🦘</span>
+                  <span class="skill-label" id="lbl-jump">PU-LAR</span>
+                </button>
+                <button type="button" class="skill-btn" id="btn-skill-throw" data-skill="throw">
+                  <span class="skill-key">E</span>
+                  <span class="skill-emoji" aria-hidden="true">🎯</span>
+                  <span class="skill-label" id="lbl-throw">JO-GAR</span>
+                </button>
+                <button type="button" class="skill-btn hidden" id="btn-skill-whistle" data-skill="whistle">
+                  <span class="skill-key">V</span>
+                  <span class="skill-emoji" aria-hidden="true">🎵</span>
+                  <span class="skill-label" id="lbl-whistle">AS-SO-BI-AR</span>
+                </button>
+                <button type="button" class="skill-btn hidden" id="btn-skill-mimic" data-skill="mimic">
+                  <span class="skill-key">G</span>
+                  <span class="skill-emoji" aria-hidden="true">🚨</span>
+                  <span class="skill-label" id="lbl-mimic">I-MI-TAR</span>
+                </button>
+                <button type="button" class="skill-btn hidden" id="btn-skill-hit" data-skill="hit">
+                  <span class="skill-key">X</span>
+                  <span class="skill-emoji" aria-hidden="true">👊</span>
+                  <span class="skill-label" id="lbl-hit">BA-TER</span>
+                </button>
+              </div>
 
-            <div class="hand-slot" id="hud-hand-slot">
-              <span class="hand-caption">Mão</span>
-              <span class="hand-icon" id="hud-hand-icon">✋</span>
-              <span class="hand-word" id="hud-hand-word">Vazia</span>
+              <div class="hand-slot" id="hud-hand-slot">
+                <span class="hand-caption">Mão</span>
+                <span class="hand-icon" id="hud-hand-icon">✋</span>
+                <span class="hand-word" id="hud-hand-word">Vazia</span>
+              </div>
             </div>
           </div>
         </div>

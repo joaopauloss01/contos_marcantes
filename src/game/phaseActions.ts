@@ -20,7 +20,7 @@ export interface PhaseActionHost {
 const COOLDOWN = 2.5;
 const PROMPT_RADIUS = 3.0;
 const ECHO_RADIUS = 2.4;
-const HIT_RADIUS = 3.4;
+const HIT_RADIUS = 3.8;
 const STONE_HIT_RADIUS = 2.2;
 
 /** Habilidades ASSOBIAR, IMITAR e BATER, e as dicas de lugar das fases. O efeito de cada uma vem dos dados da fase. */
@@ -41,6 +41,28 @@ export class PhaseActions {
     return this.done.has(id);
   }
 
+  public hasNearHitTarget(pos: Vec2, radius = HIT_RADIUS): boolean {
+    return this.findNear(pos, radius, (i) => i.hit !== undefined) !== null;
+  }
+
+  public findHitTargetAt(playerPos: Vec2, tapWorldPos?: Vec2): InteractableDef | null {
+    if (tapWorldPos) {
+      let best: InteractableDef | null = null;
+      let bestDist = 2.6;
+      for (const item of this.host.getLevel().interactables) {
+        if (this.done.has(item.id) || item.hit === undefined) continue;
+        if (distance2D(playerPos, item) > 4.6) continue;
+        const tapDist = distance2D(tapWorldPos, item);
+        if (tapDist <= bestDist) {
+          best = item;
+          bestDist = tapDist;
+        }
+      }
+      if (best) return best;
+    }
+    return this.findNear(playerPos, HIT_RADIUS, (i) => i.hit !== undefined);
+  }
+
   public update(dt: number): void {
     this.cooldown = Math.max(0, this.cooldown - dt);
     const near = this.findNear(this.host.getPlayerPos(), PROMPT_RADIUS, (i) => i.promptText !== undefined);
@@ -50,12 +72,21 @@ export class PhaseActions {
     this.nearPromptId = near?.id ?? null;
   }
 
-  public use(skill: SkillId): void {
+  public use(skill: SkillId, tapWorldPos?: Vec2, silentMiss = false): boolean {
     const level = this.host.getLevel();
-    if (this.cooldown > 0 || !level.activeSkills.includes(skill)) return;
-    if (skill === 'whistle' && level.whistle) this.apply(level.whistle, this.host.getPlayerPos());
-    else if (skill === 'mimic') this.mimic(level);
-    else if (skill === 'hit') this.hit();
+    if (this.cooldown > 0 || !level.activeSkills.includes(skill)) return false;
+    if (skill === 'whistle' && level.whistle) {
+      this.apply(level.whistle, this.host.getPlayerPos());
+      return true;
+    }
+    if (skill === 'mimic') {
+      this.mimic(level);
+      return true;
+    }
+    if (skill === 'hit') {
+      return this.hit(tapWorldPos, silentMiss);
+    }
+    return false;
   }
 
   /** Pedra que caiu em cima de um objeto (vela). Retorna true quando acionou. */
@@ -85,13 +116,16 @@ export class PhaseActions {
     this.host.setBanner('eco', 'Saiu baixinho... Procure o muro com E-CO, no círculo azul!');
   }
 
-  private hit(): void {
-    const target = this.findNear(this.host.getPlayerPos(), HIT_RADIUS, (i) => i.hit !== undefined);
+  private hit(tapWorldPos?: Vec2, silentMiss = false): boolean {
+    const target = this.findHitTargetAt(this.host.getPlayerPos(), tapWorldPos);
     if (!target?.hit) {
-      this.host.setBanner('bater', 'Chegue perto de um objeto com círculo e aperte BA-TER!');
-      return;
+      if (!silentMiss) {
+        this.host.setBanner('bater', 'Chegue perto de um objeto com círculo e toque na tela ou aperte BA-TER!');
+      }
+      return false;
     }
     this.apply(target.hit, target, target);
+    return true;
   }
 
   private apply(effect: SkillEffect, from: Vec2, item?: InteractableDef): void {

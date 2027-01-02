@@ -160,9 +160,37 @@ Use o mesmo prompt da seção 1, trocando a lista por esta. A Policial Helena é
 
 ## 5. Gravar os Áudios que Faltam com o Gemini
 
-O jogo usa as vozes do **Gemini 3.8**: `pt-br-storyteller-9` (Narrador), `pt-br-concierge-4` (Léo/Lia), `pt-br-storyteller-6` (Pais) e `pt-br-tutor-12` (Palavra e Policial Helena).
+O jogo usa as vozes do **Gemini 3.8**: `pt-br-storyteller-9` (Narrador), `pt-br-concierge-4` (Léo/Lia), `pt-br-storyteller-6` (Pais e Vilão) e `pt-br-tutor-12` (Palavra e Policial Helena).
 
 - A cota grátis é de poucas requisições por dia. Por isso, junte várias falas do mesmo personagem em uma requisição, com pausa longa entre elas, e corte nos silêncios.
 - Não use `--fallback-only`: essa opção grava com outras vozes.
 - Confira cada arquivo cortado: a fala tem de ser a da lista, inteira.
 - No fim, atualize `public/audio/pt-br/manifest.json`.
+
+---
+
+## 6. Áudios de Imersão — Narradora Guia e Falas dos Vilões
+
+Com os 3 novos áudios do Prólogo (`prologue_stay_close.mp3`, `prologue_warn.mp3`, `prologue_lost.mp3` substituindo os 2 antigos), o catálogo base somou **110** áudios. Os **18** áudios abaixo (`111` a `128`) completam o total atual de **128** arquivos `.mp3` em `public/audio/pt-br/` (todos gerados com Gemini 3.8 e incluídos em `public/audio/pt-br/manifest.json`).
+
+```text
+111. coach_stay_calm.mp3 | Narrador | "Calma, você consegue! Corra e se abaixe atrás de um abrigo!"
+112. coach_throw_item.mp3 | Narrador | "Você está com um objeto na mão! Toque longe do perigo para jogar e distrair!"
+113. coach_tap_hit.mp3 | Narrador | "Toque na tela ou aperte bater para acionar esse objeto!"
+114. coach_distracted.mp3 | Narrador | "Isso! Deu certo! Aproveite agora que o caminho abriu!"
+115. coach_good_hide.mp3 | Narrador | "Shhh... muito bem! Continue bem escondidinho até o perigo passar!"
+116. coach_go_exit.mp3 | Narrador | "A saída já está aberta! Siga a luz azul para avançar!"
+117. coach_camera_tip.mp3 | Narrador | "Dica: arraste o dedo na tela ou use os botões da câmera para olhar ao redor!"
+118. coach_observe.mp3 | Narrador | "Respire fundo! Observe por onde o perigo passa e escolha o melhor esconderijo!"
+119. coach_courage.mp3 | Narrador | "Você está indo muito bem! Use sua inteligência, você tem muita coragem!"
+120. coach_retry_encourage.mp3 | Narrador | "Não desanime! Agora você já sabe o segredo. Respire fundo e tente de novo!"
+121. villain_thief_patrol.mp3 | Vilão | "Psiu... ouvi um barulho! Quem tá aí?"
+122. villain_thief_spot.mp3 | Vilão | "Ei! Para aí! Eu te vi!"
+123. villain_kidnapper_lure.mp3 | Vilão | "Ei, criança... vem cá um pouquinho..."
+124. villain_sackman_listen.mp3 | Vilão | "Huuuum... tô ouvindo passinhos por aqui..."
+125. villain_lurer_bait.mp3 | Vilão | "Vem cá, pequeno... tem doce fresquinho aqui!"
+126. villain_wizard_laugh.mp3 | Vilão | "Muahaha! Ninguém escapa das minhas sombras!"
+127. villain_monster_growl.mp3 | Vilão | "Grrrrrr... sai de trás daí!"
+128. villain_alert_found.mp3 | Vilão | "Achou! Peguei você!"
+```
+

@@ -619,6 +619,7 @@ export class SceneManager {
       jumpY: number;
       heldItem: ThrowableKind | null;
       walkCycle: number;
+      hitSwing?: number;
     };
     parents: ParentAnimState[];
     enemies: EnemyRuntime[];
@@ -627,6 +628,8 @@ export class SceneManager {
     aimPreview: { from: Vec2; to: Vec2 } | null;
     showGuideArrowTo: Vec2 | null;
     cameraOverride?: { pos: Vec2; y: number; lookAt: Vec2 } | null;
+    cameraYaw?: number;
+    cameraPitch?: number;
   }): void {
     const { dt, time, level } = params;
     this.lastTime = time;
@@ -788,16 +791,19 @@ export class SceneManager {
     } else {
       const isPortrait = this.camera.aspect < 1;
       const isShortLandscape = !isPortrait && (this.container.clientHeight || window.innerHeight) < 520;
-      const followXFactor = isPortrait ? 0.88 : 0.68;
-      const sideMargin = isPortrait ? 2.5 : 5.5;
+      const yaw = params.cameraYaw ?? 0;
+      const pitch = params.cameraPitch ?? 0;
+      const rotAmount = Math.min(1, Math.abs(Math.sin(yaw)));
+      const followXFactor = THREE.MathUtils.lerp(isPortrait ? 0.88 : 0.68, 1.0, rotAmount);
+      const sideMargin = THREE.MathUtils.lerp(isPortrait ? 2.5 : 5.5, 1.5, rotAmount);
       const desiredX = THREE.MathUtils.clamp(
         params.playerPos.x * followXFactor,
         level.bounds.minX + sideMargin,
         level.bounds.maxX - sideMargin
       );
       const desiredZ = params.playerPos.z;
-      this.cameraTarget.x += (desiredX - this.cameraTarget.x) * Math.min(1, dt * 4.5);
-      this.cameraTarget.z += (desiredZ - this.cameraTarget.z) * Math.min(1, dt * 4.5);
+      this.cameraTarget.x += (desiredX - this.cameraTarget.x) * Math.min(1, dt * 6.0);
+      this.cameraTarget.z += (desiredZ - this.cameraTarget.z) * Math.min(1, dt * 6.0);
 
       let shakeX = 0;
       let shakeY = 0;
@@ -809,17 +815,26 @@ export class SceneManager {
       }
 
       const camY = isPortrait ? 9.2 : isShortLandscape ? 10.4 : 12.2;
-      const camZOffset = isPortrait ? 7.9 : isShortLandscape ? 8.8 : 10.4;
-      const lookZOffset = isPortrait ? -1.4 : -2.5;
+      const baseDist = isPortrait ? 7.9 : isShortLandscape ? 8.8 : 10.4;
+      const actualY = THREE.MathUtils.clamp(camY * (1 + pitch * 0.85), 6.2, 16.0);
+      const actualDist = THREE.MathUtils.clamp(baseDist * (1 - pitch * 0.45), 5.6, 13.5);
+      const fwdX = -Math.sin(yaw);
+      const fwdZ = -Math.cos(yaw);
+      const lookAhead = isPortrait ? 1.4 : 2.2;
 
       const desiredPos = new THREE.Vector3(
-        this.cameraTarget.x + shakeX,
-        camY + shakeY,
-        this.cameraTarget.z + camZOffset
+        this.cameraTarget.x + Math.sin(yaw) * actualDist + shakeX,
+        actualY + shakeY,
+        this.cameraTarget.z + Math.cos(yaw) * actualDist
       );
-      this.camera.position.lerp(desiredPos, Math.min(1, dt * 5.0));
-      const lookTarget = new THREE.Vector3(this.cameraTarget.x, 0.55, this.cameraTarget.z + lookZOffset);
-      this.cameraFocus.lerp(lookTarget, Math.min(1, dt * 5.5));
+      const followRate = Math.min(1, dt * (Math.abs(yaw) > 0.02 ? 8.5 : 5.5));
+      this.camera.position.lerp(desiredPos, followRate);
+      const lookTarget = new THREE.Vector3(
+        this.cameraTarget.x + fwdX * lookAhead,
+        0.7,
+        this.cameraTarget.z + fwdZ * lookAhead
+      );
+      this.cameraFocus.lerp(lookTarget, Math.min(1, dt * 8.5));
       this.camera.lookAt(this.cameraFocus);
     }
 

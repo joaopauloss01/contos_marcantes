@@ -415,6 +415,9 @@ export interface GameSnapshot {
   caughtCount: number;
   muted: boolean;
   maxAlertLevel: number;
+  fearLevel: number; // 0..1
+  heartbeatPulse: number; // 0..1
+  cameraYaw: number; // rad
   storageWarning: boolean;
 }
 

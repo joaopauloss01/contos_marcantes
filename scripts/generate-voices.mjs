@@ -72,6 +72,11 @@ const SPEAKER_PROFILES_38 = {
     baseStyle:
       'Kind, clear Brazilian literacy teacher pronouncing a single Portuguese word calmly and distinctly for a 6-year-old learning to read.',
   },
+  'Vilão': {
+    voice: 'pt-br-storyteller-6',
+    baseStyle:
+      'Playful, deep, theatrical cartoon villain speaking expressively in Brazilian Portuguese for a kid-friendly spooky adventure.',
+  },
 };
 
 const FALLBACK_PREBUILT_VOICES = {
@@ -80,6 +85,7 @@ const FALLBACK_PREBUILT_VOICES = {
   'Policial Helena': 'Kore',
   Narrador: 'Sulafat',
   Palavra: 'Aoede',
+  'Vilão': 'Charon',
 };
 
 const SPEAKER_ROLE_PT = {
@@ -88,6 +94,7 @@ const SPEAKER_ROLE_PT = {
   'Policial Helena': 'policial gentil e calma acolhendo uma criança que se perdeu',
   Narrador: 'narrador acolhedor de história infantil brasileira',
   Palavra: 'professora carinhosa ensinando uma criança a ler',
+  'Vilão': 'vilão misterioso e teatral de desenho animado infantil',
 };
 
 function sleep(ms) {
